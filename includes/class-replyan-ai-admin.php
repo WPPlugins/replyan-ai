@@ -1,0 +1,477 @@
+<?php
+/**
+ * React admin settings screen for Chatbot AI.
+ *
+ * @package Replyan_AI
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+final class Replyan_AI_Admin {
+	private array $pages = array();
+
+	public function register_hooks(): void {
+		add_action( 'admin_menu', array( $this, 'add_menu' ) );
+		add_action( 'admin_init', array( 'Replyan_AI_Settings', 'maybe_upgrade' ), 5 );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+		add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
+		add_action( 'wp_ajax_replyan_ai_save_settings', array( $this, 'save_settings' ) );
+		add_action( 'wp_ajax_replyan_ai_get_sessions', array( $this, 'get_sessions' ) );
+		add_action( 'wp_ajax_replyan_ai_get_messages', array( $this, 'get_messages' ) );
+		add_action( 'wp_ajax_replyan_ai_save_agent', array( $this, 'save_agent' ) );
+		add_action( 'wp_ajax_replyan_ai_get_agents', array( $this, 'get_agents' ) );
+		add_action( 'wp_ajax_replyan_ai_delete_agent', array( $this, 'delete_agent' ) );
+		add_action( 'wp_ajax_replyan_ai_make_default', array( $this, 'make_default_agent' ) );
+		add_action( 'wp_ajax_replyan_ai_test_agent', array( $this, 'test_agent' ) );
+	}
+
+	public function add_menu(): void {
+		$this->pages[] = add_menu_page(
+			__( 'Replyan AI', 'replyan-ai' ),
+			__( 'Replyan AI', 'replyan-ai' ),
+			'manage_options',
+			Replyan_AI_Settings::SETTINGS_PAGE,
+			array( $this, 'render_page' ),
+			'dashicons-format-chat',
+			30
+		);
+
+		$this->pages[] = add_submenu_page(
+			Replyan_AI_Settings::SETTINGS_PAGE,
+			__( 'General', 'replyan-ai' ),
+			__( 'General', 'replyan-ai' ),
+			'manage_options',
+			Replyan_AI_Settings::SETTINGS_PAGE,
+			array( $this, 'render_page' )
+		);
+
+		$this->pages[] = add_submenu_page(
+			Replyan_AI_Settings::SETTINGS_PAGE,
+			__( 'AI Connection', 'replyan-ai' ),
+			__( 'AI Connection', 'replyan-ai' ),
+			'manage_options',
+			'replyan-ai-connection',
+			array( $this, 'render_page' )
+		);
+
+		$this->pages[] = add_submenu_page(
+			Replyan_AI_Settings::SETTINGS_PAGE,
+			__( 'Messages', 'replyan-ai' ),
+			__( 'Messages', 'replyan-ai' ),
+			'manage_options',
+			'replyan-ai-messages',
+			array( $this, 'render_page' )
+		);
+
+		$this->pages[] = add_submenu_page(
+			Replyan_AI_Settings::SETTINGS_PAGE,
+			__( 'Agent List', 'replyan-ai' ),
+			__( 'Agent List', 'replyan-ai' ),
+			'manage_options',
+			'replyan-ai-agents',
+			array( $this, 'render_page' )
+		);
+	}
+
+	public function enqueue_assets( string $hook_suffix ): void {
+		if ( ! in_array( $hook_suffix, $this->pages, true ) ) {
+			return;
+		}
+
+		wp_enqueue_style(
+			'replyan-ai-admin',
+			REPLYAN_AI_URL . 'dist/admin.css',
+			array(),
+			REPLYAN_AI_VERSION
+		);
+
+		wp_enqueue_script(
+			'replyan-ai-admin',
+			REPLYAN_AI_URL . 'dist/admin.js',
+			array(),
+			REPLYAN_AI_VERSION,
+			true
+		);
+		wp_script_add_data( 'replyan-ai-admin', 'type', 'module' );
+
+		$active_tab = 'general';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$page       = sanitize_text_field( wp_unslash( $_GET['page'] ?? '' ) );
+		if ( $page === 'replyan-ai-connection' ) {
+			$active_tab = 'ai';
+		} elseif ( $page === 'replyan-ai-messages' ) {
+			$active_tab = 'messages';
+		} elseif ( $page === 'replyan-ai-agents' ) {
+			$active_tab = 'agents';
+		}
+
+		wp_localize_script(
+			'replyan-ai-admin',
+			'replyan_ai_admin',
+			array(
+				'ajaxUrl'           => admin_url( 'admin-ajax.php' ),
+				'pluginUrl'         => REPLYAN_AI_URL,
+				'restUrl'           => esc_url_raw( rest_url( 'replyan/v1/admin/' ) ),
+				'restNonce'         => wp_create_nonce( 'wp_rest' ),
+				'nonce'             => wp_create_nonce( 'replyan_ai_admin_settings' ),
+				'messagesNonce'     => wp_create_nonce( 'replyan_ai_admin_messages' ),
+				'settings'          => $this->get_safe_settings(),
+				'apiKeySaved'          => '' !== trim( (string) ( Replyan_AI_Settings::get()['api_key'] ?? '' ) ),
+				'anthropicApiKeySaved' => '' !== trim( (string) ( Replyan_AI_Settings::get()['anthropic_api_key'] ?? '' ) ),
+				'geminiApiKeySaved'    => '' !== trim( (string) ( Replyan_AI_Settings::get()['gemini_api_key'] ?? '' ) ),
+				'openrouterApiKeySaved'=> '' !== trim( (string) ( Replyan_AI_Settings::get()['openrouter_api_key'] ?? '' ) ),
+				'models'               => Replyan_AI_Settings::allowed_models(),
+				'activeTab'            => $active_tab,
+				'has_agent_takeover'   => class_exists( 'Replyan_AI_Agent_Takeover' ),
+				'has_notes'            => class_exists( 'Replyan_AI_Notes' ),
+				'has_leads'            => class_exists( 'Replyan_AI_Leads' ),
+				'has_conversation_insights' => class_exists( 'Replyan_Conversation_Insights' ),
+			)
+		);
+	}
+
+	public function save_settings(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to update these settings.', 'replyan-ai' ) ), 403 );
+		}
+
+		check_ajax_referer( 'replyan_ai_admin_settings', 'nonce' );
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$raw_settings = isset( $_POST['settings'] ) ? wp_unslash( (string) $_POST['settings'] ) : '';
+		$settings     = json_decode( $raw_settings, true );
+
+		if ( ! is_array( $settings ) ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid settings payload.', 'replyan-ai' ) ), 400 );
+		}
+
+		$settings = Replyan_AI_Settings::sanitize( $settings );
+		update_option( Replyan_AI_Settings::OPTION_NAME, $settings );
+
+		wp_send_json_success(
+			array(
+				'settings'             => $this->get_safe_settings(),
+				'apiKeySaved'          => '' !== trim( (string) $settings['api_key'] ),
+				'anthropicApiKeySaved' => '' !== trim( (string) ( $settings['anthropic_api_key'] ?? '' ) ),
+				'geminiApiKeySaved'    => '' !== trim( (string) ( $settings['gemini_api_key'] ?? '' ) ),
+				'openrouterApiKeySaved'=> '' !== trim( (string) ( $settings['openrouter_api_key'] ?? '' ) ),
+			)
+		);
+	}
+
+	public function render_page(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		?>
+		<div class="wrap">
+			<div id="replyan-ai-admin-root"></div>
+		</div>
+		<?php
+	}
+
+	private function get_safe_settings(): array {
+		$settings = Replyan_AI_Settings::get();
+		unset( $settings['api_key'] );
+		unset( $settings['anthropic_api_key'] );
+		unset( $settings['gemini_api_key'] );
+		unset( $settings['openrouter_api_key'] );
+
+		return $settings;
+	}
+
+	public function get_sessions(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+		}
+
+		check_ajax_referer( 'replyan_ai_admin_messages', 'nonce' );
+
+		$page = absint( $_POST['page'] ?? 1 ) ?: 1;
+		$source_filter = sanitize_text_field( wp_unslash( $_POST['source_filter'] ?? 'all' ) );
+		$data = Replyan_AI_DB::get_sessions( $page, 30, $source_filter );
+
+		wp_send_json_success( $data );
+	}
+
+	public function get_messages(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+		}
+
+		check_ajax_referer( 'replyan_ai_admin_messages', 'nonce' );
+
+		$session_id = sanitize_text_field( wp_unslash( $_POST['session_id'] ?? '' ) );
+
+		if ( '' === $session_id ) {
+			wp_send_json_error( array( 'message' => 'Missing session_id' ), 400 );
+		}
+
+		$messages = Replyan_AI_DB::get_messages( $session_id );
+
+		wp_send_json_success( array( 'messages' => $messages ) );
+	}
+
+	public function register_rest_routes(): void {
+		register_rest_route(
+			'replyan/v1/admin',
+			'/sessions',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( $this, 'rest_get_sessions' ),
+				'permission_callback' => function() {
+					return current_user_can( 'manage_options' );
+				},
+			)
+		);
+
+		register_rest_route(
+			'replyan/v1/admin',
+			'/messages',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( $this, 'rest_get_messages' ),
+				'permission_callback' => function() {
+					return current_user_can( 'manage_options' );
+				},
+			)
+		);
+	}
+
+	public function rest_get_sessions( WP_REST_Request $request ) {
+		$page = absint( $request->get_param( 'page' ) ?: 1 );
+		$source_filter = sanitize_text_field( wp_unslash( $request->get_param( 'source_filter' ) ?? 'all' ) );
+		$data = Replyan_AI_DB::get_sessions( $page, 30, $source_filter );
+
+		return rest_ensure_response( array(
+			'success' => true,
+			'data'    => $data,
+		) );
+	}
+
+	public function rest_get_messages( WP_REST_Request $request ) {
+		$session_id = sanitize_text_field( wp_unslash( $request->get_param( 'session_id' ) ?? '' ) );
+
+		if ( '' === $session_id ) {
+			return new WP_Error( 'missing_session', 'Missing session_id', array( 'status' => 400 ) );
+		}
+
+		$messages = Replyan_AI_DB::get_messages( $session_id );
+
+		return rest_ensure_response( array(
+			'success' => true,
+			'data'    => array( 'messages' => $messages ),
+		) );
+	}
+
+	public function save_agent(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+		}
+
+		check_ajax_referer( 'replyan_ai_admin_settings', 'nonce' );
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$raw_data = isset( $_POST['agent_data'] ) ? wp_unslash( (string) $_POST['agent_data'] ) : '';
+		$data     = json_decode( $raw_data, true );
+
+		if ( ! is_array( $data ) ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid agent payload.', 'replyan-ai' ) ), 400 );
+		}
+
+		$agent_id = Replyan_AI_DB::save_agent( $data );
+
+		if ( $agent_id ) {
+			wp_send_json_success( array( 'id' => $agent_id, 'message' => __( 'Agent saved successfully.', 'replyan-ai' ) ) );
+		} else {
+			wp_send_json_error( array( 'message' => __( 'Failed to save agent.', 'replyan-ai' ) ), 500 );
+		}
+	}
+
+	public function get_agents(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+		}
+
+		check_ajax_referer( 'replyan_ai_admin_settings', 'nonce' );
+
+		$agents   = Replyan_AI_DB::get_agents();
+		$settings = Replyan_AI_Settings::get();
+		$default_agent_id = (int) ( $settings['default_agent_id'] ?? 0 );
+
+		// If no default is set, or the default doesn't exist anymore, fall back to the first agent.
+		if ( empty( $agents ) ) {
+			wp_send_json_success( array( 'agents' => array(), 'default_agent_id' => 0 ) );
+		}
+
+		$found_default = false;
+		foreach ( $agents as $agent ) {
+			if ( (int) $agent['id'] === $default_agent_id ) {
+				$found_default = true;
+				break;
+			}
+		}
+
+		if ( ! $found_default ) {
+			$default_agent_id = (int) $agents[0]['id'];
+			// Auto-update settings with valid default
+			$settings['default_agent_id'] = $default_agent_id;
+			update_option( Replyan_AI_Settings::OPTION_NAME, $settings );
+		}
+
+		wp_send_json_success( array( 'agents' => $agents, 'default_agent_id' => $default_agent_id ) );
+	}
+
+	public function delete_agent(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+		}
+
+		check_ajax_referer( 'replyan_ai_admin_settings', 'nonce' );
+
+		$agent_id = isset( $_POST['agent_id'] ) ? (int) $_POST['agent_id'] : 0;
+
+		if ( ! $agent_id ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid agent ID.', 'replyan-ai' ) ), 400 );
+		}
+
+		$deleted = Replyan_AI_DB::delete_agent( $agent_id );
+
+		if ( $deleted ) {
+			wp_send_json_success( array( 'message' => __( 'Agent removed successfully.', 'replyan-ai' ) ) );
+		} else {
+			wp_send_json_error( array( 'message' => __( 'Failed to remove agent.', 'replyan-ai' ) ), 500 );
+		}
+	}
+
+	public function make_default_agent(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+		}
+
+		check_ajax_referer( 'replyan_ai_admin_settings', 'nonce' );
+
+		$agent_id = isset( $_POST['agent_id'] ) ? (int) $_POST['agent_id'] : 0;
+
+		if ( ! $agent_id ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid agent ID.', 'replyan-ai' ) ), 400 );
+		}
+
+		$settings = Replyan_AI_Settings::get();
+		$settings['default_agent_id'] = $agent_id;
+		update_option( Replyan_AI_Settings::OPTION_NAME, $settings );
+
+		wp_send_json_success( array( 'message' => __( 'Agent set as default.', 'replyan-ai' ) ) );
+	}
+	public function test_agent(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+		}
+
+		check_ajax_referer( 'replyan_ai_admin_settings', 'nonce' );
+
+		$message = sanitize_textarea_field( wp_unslash( $_POST['message'] ?? '' ) );
+		$model = sanitize_text_field( wp_unslash( $_POST['model'] ?? 'gpt-4o' ) );
+		$instruction = sanitize_textarea_field( wp_unslash( $_POST['instruction'] ?? '' ) );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+		$temperature = isset( $_POST['temperature'] ) ? (float) wp_unslash( $_POST['temperature'] ) : 0.2;
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+		$max_tokens = isset( $_POST['max_tokens'] ) ? absint( wp_unslash( $_POST['max_tokens'] ) ) : 1000;
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$history_raw = isset( $_POST['history'] ) ? json_decode( wp_unslash( (string) $_POST['history'] ), true ) : array();
+
+		if ( '' === trim( $message ) ) {
+			wp_send_json_error( array( 'message' => __( 'Message cannot be empty.', 'replyan-ai' ) ), 400 );
+		}
+
+		$base_settings = Replyan_AI_Settings::get();
+		
+		$provider      = 'openai';
+		$key_field     = 'api_key';
+		$enabled_field = 'api_key_enabled';
+
+		if ( strpos( $model, 'openrouter/' ) === 0 ) {
+			$provider      = 'openrouter';
+			$key_field     = 'openrouter_api_key';
+			$enabled_field = 'openrouter_api_key_enabled';
+			// Strip openrouter/ prefix
+			$model = substr( $model, 11 );
+		} elseif ( strpos( $model, 'claude' ) === 0 ) {
+			$provider      = 'anthropic';
+			$key_field     = 'anthropic_api_key';
+			$enabled_field = 'anthropic_api_key_enabled';
+		} elseif ( strpos( $model, 'gemini' ) === 0 ) {
+			$provider      = 'gemini';
+			$key_field     = 'gemini_api_key';
+			$enabled_field = 'gemini_api_key_enabled';
+		}
+
+		if ( empty( $base_settings[ $key_field ] ) ) {
+			wp_send_json_error( array( 'message' => sprintf( __( 'The %s API key is not configured yet.', 'replyan-ai' ), ucfirst( $provider ) ) ), 400 );
+		}
+
+		if ( '1' !== ( $base_settings[ $enabled_field ] ?? '1' ) ) {
+			wp_send_json_error( array( 'message' => sprintf( __( 'The %s connection is currently disabled.', 'replyan-ai' ), ucfirst( $provider ) ) ), 403 );
+		}
+
+		$settings = array_merge( $base_settings, array(
+			'model'            => $model,
+			'system_prompt'    => $instruction,
+			'temperature'      => $temperature,
+			'max_tokens'       => $max_tokens,
+			'skip_agent_fetch' => true,
+		) );
+
+		// sanitize history manually for test
+		$history = array();
+		if ( is_array( $history_raw ) ) {
+			foreach ( $history_raw as $msg ) {
+				if ( isset( $msg['role'], $msg['content'] ) && in_array( $msg['role'], array( 'user', 'assistant' ), true ) ) {
+					$history[] = array(
+						'role'    => $msg['role'],
+						'content' => sanitize_textarea_field( $msg['content'] ),
+					);
+				}
+			}
+		}
+		
+		// Let's reimplement a simpler curl request here for testing only.
+		if ( 'openrouter' === $provider ) {
+			$response = Replyan_AI_OpenRouter::send_request( $settings, $message, $history );
+		} elseif ( strpos( $model, 'claude' ) === 0 ) {
+			$response = Replyan_AI_Anthropic::send_request( $settings, $message, $history );
+		} elseif ( strpos( $model, 'gemini' ) === 0 ) {
+			$response = Replyan_AI_Gemini::send_request( $settings, $message, $history );
+		} else {
+			$response = Replyan_AI_OpenAI::send_request( $settings, $message, $history );
+		}
+
+		if ( is_wp_error( $response ) ) {
+			wp_send_json_error( array( 'message' => $response->get_error_message() ), 500 );
+		}
+
+		$status_code = wp_remote_retrieve_response_code( $response );
+		$body        = wp_remote_retrieve_body( $response );
+		$data        = json_decode( $body, true );
+
+		$reply = '';
+		if ( isset( $data['choices'][0]['message']['content'] ) ) {
+			$reply = trim( $data['choices'][0]['message']['content'] );
+		} elseif ( isset( $data['content'][0]['text'] ) ) {
+			$reply = trim( $data['content'][0]['text'] );
+		} elseif ( isset( $data['candidates'][0]['content']['parts'][0]['text'] ) ) {
+			$reply = trim( $data['candidates'][0]['content']['parts'][0]['text'] );
+		}
+
+		if ( 200 !== $status_code || empty( $reply ) ) {
+			$error_msg = $data['error']['message'] ?? __( 'Unknown error from provider.', 'replyan-ai' );
+			wp_send_json_error( array( 'message' => $error_msg ), $status_code ?: 500 );
+		}
+		
+		wp_send_json_success( array(
+			'reply' => $reply,
+		) );
+	}
+}
