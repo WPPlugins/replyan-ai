@@ -1,10 +1,10 @@
-=== Replyan AI – AI Support Agent for WordPress ===
+=== Replyan AI – AI Chatbot, Customer Support & AI Agents ===
 Contributors: aninostephen
 +Tags: ai, chatbot, openai, claude, gemini, openrouter
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,29 +12,31 @@ AI chatbot for WordPress with OpenAI, Claude, Gemini, and OpenRouter support. Us
 
 == Description ==
 
-**Replyan AI** is an AI chatbot plugin for WordPress that helps you provide instant customer support, answer visitor questions, and automate conversations using powerful AI models.
+**Replyan AI** is a modern AI chatbot plugin for WordPress that **helps businesses automate customer support, answer visitor questions, generate leads, and deliver intelligent conversations 24/7 using their preferred AI provider.**
 
-Unlike hosted AI services, Replyan AI lets you connect **your own AI provider** by using your own API keys. Choose from OpenAI, Claude, Gemini, or OpenRouter, giving you complete control over your AI usage, billing, and provider without being locked into a single service.
+Stop worrying about replying to every customer manually. Whether you're **sleeping, working, or away from your computer**, **Replyan AI keeps engaging your visitors with natural, human-like conversations** so you never miss an opportunity to **answer questions, capture leads, or close potential sales.**
 
-Create intelligent AI agents with your own instructions, add a modern floating chat widget to your website, and customize the chatbot to match your brand and business needs.
+Build custom AI agents for **customer support, sales, FAQs, product recommendations, bookings, and any business workflow** without writing code. Simply connect your own **OpenAI, Claude, Gemini, or OpenRouter API keys** and stay in complete control of your AI provider and costs.
 
-Monitor conversations directly from your WordPress dashboard, take over chats manually whenever a human response is needed, and deliver a better support experience for your visitors.
 
-Whether you run a business website, online store, portfolio, blog, educational platform, or corporate website, Replyan AI helps you automate customer support while keeping full ownership of your AI provider and API credentials.
+### Why Choose Replyan AI?
 
-🌐 Global AI Chat Widget
-One assistant across your entire website.
+✅ **Never Miss a Customer Again**
+Replyan AI responds instantly to visitors 24/7 with natural, human-like conversations, helping you engage potential customers even when you're offline or busy.
 
-📄 Embedded AI Assistant
-Place AI anywhere using a shortcode.
+✅ **Stress-Free Customer Support**
+Forget spending hours replying to repetitive questions. Let Replyan AI handle common inquiries automatically while you focus on growing your business.
 
-🤖 Multiple AI Agents
-Create dedicated AI experts for every department.
+✅ **Human-Like Conversations**
+Powered by advanced AI models, Replyan AI delivers natural, friendly, and intelligent responses that create a better customer experience.
+
+✅ **Bring Your Own AI Provider**
+Connect your own OpenAI, Claude, Gemini, or OpenRouter API keys. You're never locked into a single AI provider and always stay in control of your API usage and costs.
 
 ### Features
 * 🤖 Multiple AI Providers (OpenAI, Claude, Gemini, OpenRouter)
 * 💬 Floating AI Chat Widget
-* 🧠 Custom AI Agents
+* 🧠 Custom AI Agents / Multiple AI Agent
 * 🎨 Fully Customizable Widget
 * 📜 Messages History
     * Notes
@@ -104,42 +106,6 @@ On a Pricing page: "Do you have questions about our pricing plans?"
 On a Product page: "Ask me anything about this product."
 
 On a Documentation page: "Need help understanding this API?"
-
-== Multiple AI Agents ==
-Different AI agents for different departments.
-
-- **Sales Agent**
-- **HR Agent**
-- **Billing Agent**
-- **Technical Support**
-- **Product Expert**
-
-== Why Replyan AI? ==
-
-Replyan AI is more than just a chatbot plugin. It is a AI support platform designed to help businesses automate customer support, improve visitor engagement, and provide intelligent assistance directly from their WordPress website.
-
-- **🤖 Multiple AI Providers** – Connect to OpenAI, Claude, Gemini, or OpenRouter and choose the AI model that best fits your needs.
-
-- **🧠 Custom AI Agents** – Create multiple AI agents with unique instructions, personalities, and purposes for different departments or websites.
-
-- **💬 Modern Floating Chat Widget** – Add a clean, responsive, and customizable chat widget to any WordPress website.
-
-- **🎨 Fully Customizable** – Match your website's branding by customizing colors, welcome messages, titles, positions, avatars, and other widget settings.
-
-- **👨‍💼 Live Agent Takeover** – Seamlessly switch from AI responses to a real human whenever manual assistance is needed.
-
-- **📜 Conversation History** – Monitor visitor conversations directly from your WordPress dashboard.
-
-- **⚡ Fast & Lightweight** – Designed for performance with minimal impact on your website's loading speed.
-
-- **🔒 Privacy Focused** – Use your own API keys and maintain full control over your AI configuration.
-
-- **🚀 Easy to Configure** – Set up your AI assistant in just a few minutes without complicated configuration.
-
-- **📈 Built for Growth** – Suitable for small businesses, agencies, enterprise websites, educational platforms, and service providers.
-
-- **📄 Page-Specific AI Assistant (Shortcode)** – Embed Replyan AI anywhere on your website using a shortcode. Create AI assistants that are dedicated to specific pages, products, services, or content.
-
 
 == External Services ==
 
@@ -214,17 +180,3 @@ Yes, you will need your own API key from OpenAI, Antrophic, Gemini and OpenRoute
 
 = Will this slow down my website? =
 No! The frontend chat widget is extremely lightweight and loaded efficiently.
-
-== Roadmap ==
-
-The following features are planned for future releases:
-
-- Message notes and internal annotations.
-- Lead capture forms (Name, Email, Phone, Website, and other custom fields).
-- Round-robin assignment for administrators and live agents.
-- Knowledge base support for documents (PDF, DOC, DOCX, TXT, and other file formats).
-- WooCommerce integration with AI-powered product recommendations and product awareness.
-- Shortcode improvements and WordPress block editor support.
-- Multi-language support.
-
-Features and priorities may change based on user feedback and future development.

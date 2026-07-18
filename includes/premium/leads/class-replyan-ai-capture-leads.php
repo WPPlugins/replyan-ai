@@ -58,12 +58,23 @@ final class Replyan_AI_Capture_Leads {
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing
 		$user_message = isset( $_POST['message'] ) ? sanitize_text_field( wp_unslash( $_POST['message'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$agent_id     = isset( $_POST['agent_id'] ) ? sanitize_text_field( wp_unslash( $_POST['agent_id'] ) ) : 0;
+
+		if ( empty( $user_message ) ) {
+			$request_body = file_get_contents( 'php://input' );
+			if ( $request_body ) {
+				$decoded = json_decode( $request_body, true );
+				if ( is_array( $decoded ) ) {
+					$user_message = sanitize_text_field( $decoded['message'] ?? '' );
+					$agent_id     = sanitize_text_field( $decoded['agent_id'] ?? 0 );
+				}
+			}
+		}
+
 		if ( empty( $user_message ) ) {
 			return $reply;
 		}
-
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing
-		$agent_id = isset( $_POST['agent_id'] ) ? sanitize_text_field( wp_unslash( $_POST['agent_id'] ) ) : 0;
 
 		if ( class_exists( 'Replyan_AI_Logs' ) ) {
 			Replyan_AI_Logs::log( "Triggering background REST extraction for session: {$session_id}" );
@@ -72,7 +83,7 @@ final class Replyan_AI_Capture_Leads {
 		// Fire an incredibly fast non-blocking request to our REST API
 		wp_remote_post( rest_url( 'replyan/v1/extract' ), array(
 			'blocking'  => false,
-			'timeout'   => 0.01,
+			'timeout'   => 1,
 			'sslverify' => false,
 			'headers'   => array(
 				'Content-Type' => 'application/json',
@@ -140,7 +151,7 @@ final class Replyan_AI_Capture_Leads {
 		} elseif ( isset( $body['candidates'][0]['content']['parts'][0]['text'] ) ) {
 			$extraction_reply = $body['candidates'][0]['content']['parts'][0]['text'];
 		}
-
+		Replyan_AI_Logs::log( "REST BG Extraction API Error code " . $extraction_reply );
 		// Clean up potential markdown formatting from AI output
 		$cleaned_reply = preg_replace( '/```json\s*(.*?)\s*```/is', '$1', $extraction_reply );
 		$cleaned_reply = trim( $cleaned_reply );

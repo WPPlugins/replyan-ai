@@ -13,10 +13,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 function replyan_ai_premium_load_modules() {
+
+	if ( ! Replyan_AI_License::isPro() ) {
+		return;
+	}
+
 	$replyan_premium_modules = array(
 		'agent-takeover'        => 'class-replyan-ai-agent-takeover.php',
 		'notes'                 => 'class-replyan-ai-notes.php',
 		'leads'                 => 'class-replyan-ai-leads.php',
+		'forms'                 => 'class-replyan-ai-forms.php',
 		'conversation-insights' => 'class-replyan-conversation-insights.php',
 	);
 
@@ -62,6 +68,10 @@ function replyan_ai_premium_register_hooks(): void {
 		( new Replyan_AI_Leads() )->register_hooks();
 	}
 
+	if ( class_exists( 'Replyan_AI_Forms' ) ) {
+		( new Replyan_AI_Forms() )->register_hooks();
+	}
+
 	if ( class_exists( 'Replyan_AI_Capture_Leads' ) ) {
 		( new Replyan_AI_Capture_Leads() )->register_hooks();
 	}
@@ -85,6 +95,10 @@ function replyan_ai_premium_create_tables(): void {
 
 	if ( class_exists( 'Replyan_AI_Leads' ) ) {
 		Replyan_AI_Leads::create_table();
+	}
+
+	if ( class_exists( 'Replyan_AI_Forms' ) ) {
+		Replyan_AI_Forms::create_table();
 	}
 
 	if ( class_exists( 'Replyan_Conversation_Insights' ) ) {

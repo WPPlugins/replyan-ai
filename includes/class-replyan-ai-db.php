@@ -39,6 +39,7 @@ final class Replyan_AI_DB {
 			is_manual_mode TINYINT(1) DEFAULT 0,
 			unread_count_admin INT(11) DEFAULT 0,
 			unread_count_user INT(11) DEFAULT 0,
+			agent_id BIGINT(20) UNSIGNED DEFAULT 0,
 			started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			last_message_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			PRIMARY KEY  (id),
@@ -120,6 +121,13 @@ final class Replyan_AI_DB {
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 			$wpdb->query( "ALTER TABLE {$sessions_table} ADD COLUMN ownership_token_hash VARCHAR(64) NULL AFTER page_url" );
 		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$agent_id_row = $wpdb->get_row( "SHOW COLUMNS FROM {$sessions_table} LIKE 'agent_id'" );
+		if ( ! $agent_id_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$sessions_table} ADD COLUMN agent_id BIGINT(20) UNSIGNED DEFAULT 0 AFTER unread_count_user" );
+		}
 	}
 
 	/**
@@ -129,9 +137,11 @@ final class Replyan_AI_DB {
 	 * @param string $source     Source of the session (e.g., 'default' or 'pages').
 	 * @param string $page_title The title of the page where the session started.
 	 * @param string $page_url   The URL of the page where the session started.
+	 * @param string $ownership_token_hash Token hash for session ownership.
+	 * @param int    $agent_id   The AI agent ID handling this session.
 	 * @return void
 	 */
-	public static function ensure_session( string $session_id, string $source = 'default', string $page_title = '', string $page_url = '', string $ownership_token_hash = '' ): void {
+	public static function ensure_session( string $session_id, string $source = 'default', string $page_title = '', string $page_url = '', string $ownership_token_hash = '', int $agent_id = 0 ): void {
 		global $wpdb;
 
 		$table = $wpdb->prefix . 'replyan_ai_sessions';
@@ -170,10 +180,11 @@ final class Replyan_AI_DB {
 			'source'          => $source,
 			'page_title'      => $page_title,
 			'page_url'        => $page_url,
+			'agent_id'        => $agent_id,
 			'started_at'      => current_time( 'mysql' ),
 			'last_message_at' => current_time( 'mysql' ),
 		);
-		$insert_format = array( '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s' );
+		$insert_format = array( '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s' );
 
 		if ( '' !== $ownership_token_hash ) {
 			$insert_data['ownership_token_hash'] = $ownership_token_hash;

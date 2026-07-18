@@ -44,6 +44,7 @@ final class Replyan_AI_Frontend {
 			'replyan_ai_frontend',
 			array(
 				'ajaxUrl'        => admin_url( 'admin-ajax.php' ),
+				'homeUrl'        => home_url(),
 				'restUrl'        => esc_url_raw( rest_url( 'replyan/v1/' ) ),
 				'restNonce'      => wp_create_nonce( 'wp_rest' ),
 				'nonce'          => wp_create_nonce( Replyan_AI_Settings::NONCE_ACTION ),

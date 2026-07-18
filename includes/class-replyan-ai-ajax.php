@@ -76,8 +76,33 @@ final class Replyan_AI_Ajax {
 			return new WP_Error( 'empty_message', __( 'Message cannot be empty.', 'replyan-ai' ), array( 'status' => 400 ) );
 		}
 
+		$agent_id = (int) ( $request->get_param( 'agent_id' ) ?? 0 );
+
+		if ( empty( $settings['skip_agent_fetch'] ) ) {
+			global $wpdb;
+			$table = $wpdb->prefix . 'replyan_ai_agents';
+			$default_agent_id = ! empty( $settings['default_agent_id'] ) ? (int) $settings['default_agent_id'] : 0;
+			
+			$agent_id_to_fetch = $agent_id ?: $default_agent_id;
+			$agent = null;
+
+			if ( $agent_id_to_fetch ) {
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$agent = $wpdb->get_row( $wpdb->prepare( "SELECT id FROM {$table} WHERE id = %d", $agent_id_to_fetch ), ARRAY_A );
+			}
+			
+			if ( ! $agent ) {
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$agent = $wpdb->get_row( "SELECT id FROM {$table} ORDER BY created_at DESC LIMIT 1", ARRAY_A );
+			}
+			
+			if ( $agent ) {
+				$agent_id = (int) $agent['id'];
+			}
+		}
+
 		// Ensure session and save user message immediately
-		Replyan_AI_DB::ensure_session( $session_id, $source, $page_title, $page_url, $ownership_token_hash );
+		Replyan_AI_DB::ensure_session( $session_id, $source, $page_title, $page_url, $ownership_token_hash, $agent_id );
 		Replyan_AI_DB::save_message( $session_id, 'user', $message );
 		Replyan_AI_DB::increment_unread( $session_id, 'admin' );
 
@@ -91,7 +116,14 @@ final class Replyan_AI_Ajax {
 			) );
 		}
 
-		$agent_id = (int) ( $request->get_param( 'agent_id' ) ?? 0 );
+		$skip_ai = rest_sanitize_boolean( $request->get_param( 'skip_ai' ) ?? false );
+		if ( $skip_ai ) {
+			return rest_ensure_response( array(
+				'success' => true,
+				'data'    => array( 'reply' => '', 'skip_ai' => true ),
+			) );
+		}
+
 		$response = $this->send_to_provider( $settings, $message, $history, $session_id, $agent_id );
 
 		if ( is_wp_error( $response ) ) {
@@ -121,17 +153,21 @@ final class Replyan_AI_Ajax {
 			}
 
 			if ( $agent ) {
-				$settings['model']         = $agent['model'];
-				$settings['system_prompt'] = $agent['instruction'];
-				$settings['temperature']   = $agent['temperature'];
-				$settings['max_tokens']    = $agent['max_tokens'];
+				$settings['model'] = $agent['model'];
+				if ( empty( $settings['skip_agent_prompt'] ) ) {
+					$settings['system_prompt'] = $agent['instruction'];
+					$settings['temperature']   = $agent['temperature'];
+					$settings['max_tokens']    = $agent['max_tokens'];
+				}
 			}
 		}
 
 		if ( ! isset( $settings['system_prompt'] ) ) {
 			$settings['system_prompt'] = '';
 		}
-		$settings['system_prompt'] = apply_filters( 'replyan_ai_system_prompt', $settings['system_prompt'], $session_id );
+		
+		$actual_agent_id = isset( $agent ) && $agent ? $agent['id'] : 0;
+		$settings['system_prompt'] = apply_filters( 'replyan_ai_system_prompt', $settings['system_prompt'], $session_id, $actual_agent_id );
 
 		$provider      = 'openai';
 		$key_field     = 'api_key';

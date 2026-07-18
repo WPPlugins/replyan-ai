@@ -1,0 +1,1 @@
+import{j as e}from"./createLucideIcon.js";import{T as n}from"../admin.js";const{Title:t,Text:a}=n;function l({title:s,description:r}){return e.jsxs("div",{className:"cai-mb-4",children:[e.jsx(t,{level:4,style:{marginTop:0},children:s}),r&&e.jsx(a,{type:"secondary",children:r})]})}export{l as I};

@@ -25,6 +25,7 @@ final class Replyan_AI_Admin {
 		add_action( 'wp_ajax_replyan_ai_delete_agent', array( $this, 'delete_agent' ) );
 		add_action( 'wp_ajax_replyan_ai_make_default', array( $this, 'make_default_agent' ) );
 		add_action( 'wp_ajax_replyan_ai_test_agent', array( $this, 'test_agent' ) );
+		add_action( 'admin_footer', array( $this, 'tutorial_menu_target_blank' ) );
 	}
 
 	public function add_menu(): void {
@@ -40,10 +41,19 @@ final class Replyan_AI_Admin {
 
 		$this->pages[] = add_submenu_page(
 			Replyan_AI_Settings::SETTINGS_PAGE,
+			__( 'Dashboard', 'replyan-ai' ),
+			__( 'Dashboard', 'replyan-ai' ),
+			'manage_options',
+			Replyan_AI_Settings::SETTINGS_PAGE,
+			array( $this, 'render_page' )
+		);
+
+		$this->pages[] = add_submenu_page(
+			Replyan_AI_Settings::SETTINGS_PAGE,
 			__( 'General', 'replyan-ai' ),
 			__( 'General', 'replyan-ai' ),
 			'manage_options',
-			Replyan_AI_Settings::SETTINGS_PAGE,
+			'replyan-ai-general',
 			array( $this, 'render_page' )
 		);
 
@@ -73,6 +83,58 @@ final class Replyan_AI_Admin {
 			'replyan-ai-agents',
 			array( $this, 'render_page' )
 		);
+
+		if ( class_exists( 'Replyan_AI_Leads' ) ) {
+			$this->pages[] = add_submenu_page(
+				Replyan_AI_Settings::SETTINGS_PAGE,
+				__( 'Leads', 'replyan-ai' ),
+				__( 'Leads', 'replyan-ai' ),
+				'manage_options',
+				'replyan-ai-leads',
+				array( $this, 'render_page' )
+			);
+		}
+
+		if ( class_exists( 'Replyan_AI_Forms' ) ) {
+			$this->pages[] = add_submenu_page(
+				Replyan_AI_Settings::SETTINGS_PAGE,
+				__( 'Forms', 'replyan-ai' ),
+				__( 'Forms', 'replyan-ai' ),
+				'manage_options',
+				'replyan-ai-forms',
+				array( $this, 'render_page' )
+			);
+		}
+
+		$this->pages[] = add_submenu_page(
+			Replyan_AI_Settings::SETTINGS_PAGE,
+			__( 'License', 'replyan-ai' ),
+			__( 'License', 'replyan-ai' ),
+			'manage_options',
+			'replyan-ai-licenses',
+			array( $this, 'render_page' )
+		);
+
+		$this->pages[] = add_submenu_page(
+			Replyan_AI_Settings::SETTINGS_PAGE,
+			__( 'Tutorial', 'replyan-ai' ) . ' <span class="dashicons dashicons-external" style="font-size:15px; margin-top:3px;"></span>',
+			__( 'Tutorial', 'replyan-ai' ) . ' <span class="dashicons dashicons-external" style="font-size:15px; margin-top:3px;"></span>',
+			'manage_options',
+			'https://replyanai.online/tutorial.html'
+		);
+	}
+
+	/**
+	 * Adds target="_blank" to the Tutorial external link in the admin menu.
+	 */
+	public function tutorial_menu_target_blank(): void {
+		?>
+		<script type="text/javascript">
+			jQuery(document).ready(function($) {
+				$('a[href="https://replyanai.online/tutorial.html"]').attr('target', '_blank');
+			});
+		</script>
+		<?php
 	}
 
 	public function enqueue_assets( string $hook_suffix ): void {
@@ -96,15 +158,29 @@ final class Replyan_AI_Admin {
 		);
 		wp_script_add_data( 'replyan-ai-admin', 'type', 'module' );
 
-		$active_tab = 'general';
+		$active_tab = 'dashboard';
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$page       = sanitize_text_field( wp_unslash( $_GET['page'] ?? '' ) );
-		if ( $page === 'replyan-ai-connection' ) {
+		if ( $page === 'replyan-ai-general' ) {
+			$active_tab = 'general';
+		} elseif ( $page === 'replyan-ai-connection' ) {
 			$active_tab = 'ai';
 		} elseif ( $page === 'replyan-ai-messages' ) {
 			$active_tab = 'messages';
 		} elseif ( $page === 'replyan-ai-agents' ) {
 			$active_tab = 'agents';
+		} elseif ( $page === 'replyan-ai-leads' ) {
+			$active_tab = 'leads';
+		} elseif ( $page === 'replyan-ai-forms' ) {
+			$active_tab = 'forms';
+		} elseif ( $page === 'replyan-ai-licenses' ) {
+			$active_tab = 'licenses';
+		}
+
+		$raw_expires_at = get_option( 'replyan_ai_license_expires_at', '' );
+		$license_status = get_option( 'replyan_ai_license_status', 'inactive' );
+		if ( 'active' === $license_status && ! empty( $raw_expires_at ) && time() > strtotime( $raw_expires_at ) ) {
+			$license_status = 'expired';
 		}
 
 		wp_localize_script(
@@ -113,6 +189,7 @@ final class Replyan_AI_Admin {
 			array(
 				'ajaxUrl'           => admin_url( 'admin-ajax.php' ),
 				'pluginUrl'         => REPLYAN_AI_URL,
+				'saasApiUrl'        => REPLYAN_AI_SAAS_URL,
 				'restUrl'           => esc_url_raw( rest_url( 'replyan/v1/admin/' ) ),
 				'restNonce'         => wp_create_nonce( 'wp_rest' ),
 				'nonce'             => wp_create_nonce( 'replyan_ai_admin_settings' ),
@@ -127,7 +204,17 @@ final class Replyan_AI_Admin {
 				'has_agent_takeover'   => class_exists( 'Replyan_AI_Agent_Takeover' ),
 				'has_notes'            => class_exists( 'Replyan_AI_Notes' ),
 				'has_leads'            => class_exists( 'Replyan_AI_Leads' ),
+				'has_forms'            => class_exists( 'Replyan_AI_Forms' ),
 				'has_conversation_insights' => class_exists( 'Replyan_Conversation_Insights' ),
+				'total_agents'         => count( Replyan_AI_DB::get_agents() ),
+				'is_pro'               => Replyan_AI_License::isPro(),
+				'license'              => array(
+					'key'      		=> get_option( 'replyan_ai_license_key', '' ),
+					'status'   		=> $license_status,
+					'plan'     		=> get_option( 'replyan_ai_license_plan', 'free' ),
+					'features' 		=> get_option( 'replyan_ai_license_features', array() ),
+					'expires_at' 	=> get_option( 'replyan_ai_license_expires_at', '' ) ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( get_option( 'replyan_ai_license_expires_at' ) ) ) : '',
+				),
 			)
 		);
 	}
@@ -238,6 +325,108 @@ final class Replyan_AI_Admin {
 				},
 			)
 		);
+
+		register_rest_route(
+			'replyan/v1/admin',
+			'/license/activate',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'rest_license_activate' ),
+				'permission_callback' => function() {
+					return current_user_can( 'manage_options' );
+				},
+			)
+		);
+
+		register_rest_route(
+			'replyan/v1/admin',
+			'/license/deactivate',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'rest_license_deactivate' ),
+				'permission_callback' => function() {
+					return current_user_can( 'manage_options' );
+				},
+			)
+		);
+	}
+
+	public function rest_license_activate( WP_REST_Request $request ) {
+		$license_key = sanitize_text_field( wp_unslash( $request->get_param( 'license_key' ) ?? '' ) );
+		
+		if ( empty( $license_key ) ) {
+			return rest_ensure_response( new WP_Error( 'invalid_key', 'License key is required.', array( 'status' => 400 ) ) );
+		}
+
+		$response = wp_remote_post( REPLYAN_AI_SAAS_URL . '/licenses/activate', array(
+			'headers' => array( 'Content-Type' => 'application/json' ),
+			'body'    => wp_json_encode( array(
+				'license_key' => $license_key,
+				'site_url'    => get_site_url(),
+			) ),
+			'timeout' => 15,
+		) );
+
+		if ( is_wp_error( $response ) ) {
+			return rest_ensure_response( new WP_Error( 'api_error', 'Failed to connect to license server.', array( 'status' => 500 ) ) );
+		}
+
+		$body = wp_remote_retrieve_body( $response );
+		$data = json_decode( $body, true );
+		$status_code = wp_remote_retrieve_response_code( $response );
+
+		if ( $status_code === 200 || $status_code === 201 ) {
+			update_option( 'replyan_ai_license_key', $license_key );
+			update_option( 'replyan_ai_license_status', 'active' );
+			
+			$license_data = $data['data'] ?? array();
+
+			$expires_at = '';
+			if ( is_array( $license_data ) && isset( $license_data['subscription']['attributes']['renews_at'] ) ) {
+				$expires_at = sanitize_text_field( $license_data['subscription']['attributes']['renews_at'] );
+			}
+
+			$plan_name = '';
+			if ( is_array( $license_data ) && isset( $license_data['meta']['product_name'] ) ) {
+				$plan_name = sanitize_text_field( $license_data['meta']['product_name'] );
+			}
+
+			update_option( 'replyan_ai_license_expires_at', $expires_at );
+			update_option( 'replyan_ai_license_plan', $plan_name );
+			
+			return rest_ensure_response( array(
+				'success' => true,
+				'message' => $data['message'] ?? 'License activated successfully',
+				'data'    => $license_data,
+			) );
+		}
+
+		return rest_ensure_response( new WP_Error( 'activation_failed', $data['message'] ?? 'Failed to activate license.', array( 'status' => 400 ) ) );
+	}
+
+	public function rest_license_deactivate( WP_REST_Request $request ) {
+		$license_key = get_option( 'replyan_ai_license_key', '' );
+		
+		if ( ! empty( $license_key ) ) {
+			wp_remote_post( REPLYAN_AI_SAAS_URL . '/licenses/deactivate', array(
+				'headers' => array( 'Content-Type' => 'application/json' ),
+				'body'    => wp_json_encode( array(
+					'license_key' => $license_key,
+					'site_url'    => get_site_url(),
+				) ),
+				'timeout' => 15,
+			) );
+		}
+
+		update_option( 'replyan_ai_license_key', '' );
+		update_option( 'replyan_ai_license_status', 'inactive' );
+		update_option( 'replyan_ai_license_plan', 'free' );
+		update_option( 'replyan_ai_license_features', array() );
+
+		return rest_ensure_response( array(
+			'success' => true,
+			'message' => 'License deactivated successfully',
+		) );
 	}
 
 	public function rest_get_sessions( WP_REST_Request $request ) {
@@ -279,6 +468,16 @@ final class Replyan_AI_Admin {
 
 		if ( ! is_array( $data ) ) {
 			wp_send_json_error( array( 'message' => __( 'Invalid agent payload.', 'replyan-ai' ) ), 400 );
+		}
+
+		// Enforce free plan limits for new agents
+		if ( empty( $data['id'] ) ) {
+			if ( ! Replyan_AI_License::isPro() ) {
+				$agents_count = count( Replyan_AI_DB::get_agents() );
+				if ( $agents_count >= 3 ) {
+					wp_send_json_error( array( 'message' => __( 'You have reached the maximum number of agents allowed on the free plan. Please upgrade to Pro to create more.', 'replyan-ai' ) ), 403 );
+				}
+			}
 		}
 
 		$agent_id = Replyan_AI_DB::save_agent( $data );

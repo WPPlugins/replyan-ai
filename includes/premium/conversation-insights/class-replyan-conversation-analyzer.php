@@ -177,7 +177,7 @@ Rules:
 		$settings['system_prompt']    = $system_prompt;
 		$settings['temperature']      = '0.1'; // Low creativity
 		$settings['max_tokens']       = '500'; // Short output
-		$settings['skip_agent_fetch'] = true; // Don't overwrite the prompt
+		$settings['skip_agent_prompt']= true; // Don't overwrite the prompt, but DO fetch the model
 
 		$ajax     = new Replyan_AI_Ajax();
 		$response = $ajax->send_to_provider( $settings, $user_message, array() );
@@ -268,8 +268,7 @@ Rules:
 	 * @param string $message The message to log.
 	 */
 	private static function log_error( string $message ): void {
-		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( 'Replyan Conversation Analysis: ' . $message ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-		}
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		error_log( 'Replyan Conversation Analysis: ' . $message ); // Force log
 	}
 }

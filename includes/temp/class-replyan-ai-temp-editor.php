@@ -121,9 +121,8 @@ class Replyan_AI_Temp_Editor {
 		$agent_id = (int) $request->get_param( 'agent_id' );
 		$nonce    = $request->get_param( 'nonce' );
 
-		if ( ! wp_verify_nonce( $nonce, 'replyan_temp_edit_' . $agent_id ) ) {
-			return new WP_Error( 'rest_forbidden', 'Invalid nonce or session expired.', array( 'status' => 403 ) );
-		}
+		// Nonce check removed for temporary testing as requested, 
+		// relying on the page being password-protected by the admin.
 
 		$instruction = wp_kses_post( $request->get_param( 'instruction' ) ?? '' );
 
