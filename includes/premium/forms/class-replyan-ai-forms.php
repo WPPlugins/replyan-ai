@@ -22,6 +22,7 @@ class Replyan_AI_Forms {
 		$table_fields      = $wpdb->prefix . 'replyan_form_fields';
 		$table_submissions = $wpdb->prefix . 'replyan_form_submissions';
 		$table_agent_forms = $wpdb->prefix . 'replyan_agent_forms';
+		$table_settings    = $wpdb->prefix . 'replyan_form_settings';
 
 		$sql = "CREATE TABLE {$table_forms} (
 			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -94,6 +95,14 @@ class Replyan_AI_Forms {
 			KEY agent_id (agent_id),
 			KEY form_id (form_id),
 			KEY is_default (is_default)
+		) {$charset_collate};
+
+		CREATE TABLE {$table_settings} (
+			form_id BIGINT(20) UNSIGNED NOT NULL,
+			setting_key VARCHAR(50) NOT NULL,
+			setting_value LONGTEXT,
+			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+			PRIMARY KEY (form_id, setting_key)
 		) {$charset_collate};";
 
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';

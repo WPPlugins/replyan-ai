@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class Replyan_AI_Capture_Leads {
 	public function register_hooks(): void {
-		add_filter( 'replyan_ai_system_prompt', array( $this, 'override_prompt_for_extraction' ), 10, 2 );
+		add_filter( 'replyan_ai_system_prompt', array( $this, 'override_prompt_for_extraction' ), 99, 2 );
 		add_filter( 'replyan_ai_parse_response', array( $this, 'trigger_background_extraction' ), 10, 2 );
 		add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
 	}
@@ -151,7 +151,9 @@ final class Replyan_AI_Capture_Leads {
 		} elseif ( isset( $body['candidates'][0]['content']['parts'][0]['text'] ) ) {
 			$extraction_reply = $body['candidates'][0]['content']['parts'][0]['text'];
 		}
-		Replyan_AI_Logs::log( "REST BG Extraction API Error code " . $extraction_reply );
+		if ( class_exists( 'Replyan_AI_Logs' ) ) {
+			Replyan_AI_Logs::log( "REST BG Extraction Reply: " . $extraction_reply );
+		}
 		// Clean up potential markdown formatting from AI output
 		$cleaned_reply = preg_replace( '/```json\s*(.*?)\s*```/is', '$1', $extraction_reply );
 		$cleaned_reply = trim( $cleaned_reply );

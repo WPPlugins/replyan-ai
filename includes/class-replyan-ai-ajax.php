@@ -127,13 +127,24 @@ final class Replyan_AI_Ajax {
 		$response = $this->send_to_provider( $settings, $message, $history, $session_id, $agent_id );
 
 		if ( is_wp_error( $response ) ) {
-			return new WP_Error( 'provider_error', $response->get_error_message(), array( 'status' => 500 ) );
+			return rest_ensure_response(
+				array(
+					'success' => false,
+					'data'    => array( 'message' => $response->get_error_message() ),
+				)
+			);
 		}
 
-		return $this->send_provider_response( $response, $session_id );
+		$context = array(
+			'settings' => $settings,
+			'message'  => $message,
+			'history'  => $history,
+		);
+
+		return $this->send_provider_response( $response, $session_id, $context );
 	}
 
-	public function send_to_provider( array $settings, string $message, array $history = array(), string $session_id = '', int $agent_id = 0 ) {
+	public function send_to_provider( array &$settings, string $message, array $history = array(), string $session_id = '', int $agent_id = 0 ) {
 		if ( empty( $settings['skip_agent_fetch'] ) ) {
 			global $wpdb;
 			$table = $wpdb->prefix . 'replyan_ai_agents';
@@ -167,53 +178,56 @@ final class Replyan_AI_Ajax {
 		}
 		
 		$actual_agent_id = isset( $agent ) && $agent ? $agent['id'] : 0;
-		$settings['system_prompt'] = apply_filters( 'replyan_ai_system_prompt', $settings['system_prompt'], $session_id, $actual_agent_id );
+		
+		$provider_settings = $settings;
+		$provider_settings['system_prompt'] = apply_filters( 'replyan_ai_system_prompt', $provider_settings['system_prompt'], $session_id, $actual_agent_id );
 
+		Replyan_AI_Logs::log( 'Prompt: ' . $provider_settings['system_prompt'] );
 		$provider      = 'openai';
 		$key_field     = 'api_key';
 		$enabled_field = 'api_key_enabled';
 
-		if ( strpos( $settings['model'], 'openrouter/' ) === 0 ) {
+		if ( strpos( $provider_settings['model'], 'openrouter/' ) === 0 ) {
 			$provider      = 'openrouter';
 			$key_field     = 'openrouter_api_key';
 			$enabled_field = 'openrouter_api_key_enabled';
-			$settings['model'] = substr( $settings['model'], 11 );
-		} elseif ( strpos( $settings['model'], 'claude' ) === 0 ) {
+			$provider_settings['model'] = substr( $provider_settings['model'], 11 );
+		} elseif ( strpos( $provider_settings['model'], 'claude' ) === 0 ) {
 			$provider      = 'anthropic';
 			$key_field     = 'anthropic_api_key';
 			$enabled_field = 'anthropic_api_key_enabled';
-		} elseif ( strpos( $settings['model'], 'gemini' ) === 0 ) {
+		} elseif ( strpos( $provider_settings['model'], 'gemini' ) === 0 ) {
 			$provider      = 'gemini';
 			$key_field     = 'gemini_api_key';
 			$enabled_field = 'gemini_api_key_enabled';
 		}
 
-		if ( empty( $settings[ $key_field ] ) ) {
+		if ( empty( $provider_settings[ $key_field ] ) ) {
 			/* translators: %s: AI provider name (e.g., OpenAI, Gemini). */
 			return new WP_Error( 'missing_api_key', sprintf( __( 'The %s API key is not configured yet.', 'replyan-ai' ), ucfirst( $provider ) ) );
 		}
 
-		if ( '1' !== ( $settings[ $enabled_field ] ?? '1' ) ) {
+		if ( '1' !== ( $provider_settings[ $enabled_field ] ?? '1' ) ) {
 			/* translators: %s: AI provider name (e.g., OpenAI, Gemini). */
 			return new WP_Error( 'disabled_api_key', sprintf( __( 'The %s API key is disabled.', 'replyan-ai' ), ucfirst( $provider ) ) );
 		}
 
 		if ( 'openrouter' === $provider ) {
-			return Replyan_AI_OpenRouter::send_request( $settings, $message, $history );
+			return Replyan_AI_OpenRouter::send_request( $provider_settings, $message, $history );
 		}
 
 		if ( 'anthropic' === $provider ) {
-			return Replyan_AI_Anthropic::send_request( $settings, $message, $history );
+			return Replyan_AI_Anthropic::send_request( $provider_settings, $message, $history );
 		}
 
 		if ( 'gemini' === $provider ) {
-			return Replyan_AI_Gemini::send_request( $settings, $message, $history );
+			return Replyan_AI_Gemini::send_request( $provider_settings, $message, $history );
 		}
 
-		return Replyan_AI_OpenAI::send_request( $settings, $message, $history );
+		return Replyan_AI_OpenAI::send_request( $provider_settings, $message, $history );
 	}
 
-	private function send_provider_response( array $response, string $session_id = '' ) {
+	private function send_provider_response( array $response, string $session_id = '', array $context = array() ) {
 		$status_code = wp_remote_retrieve_response_code( $response );
 		$body        = json_decode( wp_remote_retrieve_body( $response ), true );
 
@@ -238,7 +252,7 @@ final class Replyan_AI_Ajax {
 			return new WP_Error( 'empty_response', __( 'The AI service returned an empty response.', 'replyan-ai' ), array( 'status' => 500 ) );
 		}
 
-		$reply = apply_filters( 'replyan_ai_parse_response', $reply, $session_id );
+		$reply = apply_filters( 'replyan_ai_parse_response', $reply, $session_id, $context );
 
 		// Persist assistant message to database.
 		if ( '' !== $session_id ) {
@@ -306,8 +320,19 @@ final class Replyan_AI_Ajax {
 		}
 
 		$clean = array();
+		$total_chars = 0;
+		$max_chars = 3000;
+		$max_single = 1000;
+		$max_messages = 8;
+		
+		// Start from the newest message (end of array)
+		$history = array_reverse( $history );
 
-		foreach ( array_slice( $history, -8 ) as $item ) {
+		foreach ( $history as $item ) {
+			if ( count( $clean ) >= $max_messages ) {
+				break;
+			}
+
 			if ( ! is_array( $item ) ) {
 				continue;
 			}
@@ -321,11 +346,26 @@ final class Replyan_AI_Ajax {
 			if ( '' === trim( $content ) ) {
 				continue;
 			}
+			
+			// Truncate any single message that exceeds 1,000 characters
+			if ( mb_strlen( $content ) > $max_single ) {
+				$content = mb_substr( $content, 0, $max_single ) . '...';
+			}
+			
+			$content_len = mb_strlen( $content );
+			
+			// Stop if we exceed the total character limit
+			if ( $total_chars + $content_len > $max_chars ) {
+				break;
+			}
 
-			$clean[] = array(
+			$total_chars += $content_len;
+
+			// Add to the beginning of the array so chronological order is preserved
+			array_unshift( $clean, array(
 				'role'    => $role,
 				'content' => $content,
-			);
+			) );
 		}
 
 		return $clean;

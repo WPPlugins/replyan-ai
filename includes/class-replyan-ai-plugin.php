@@ -39,6 +39,11 @@ final class Replyan_AI_Plugin {
 		$this->frontend->register_hooks();
 		$this->ajax->register_hooks();
 		$this->dashboard->register_hooks();
+		Replyan_AI_Intent_Engine::instance()->register_hooks();
+
+		if ( class_exists( 'Replyan_AI_Context_Awareness' ) ) {
+			( new Replyan_AI_Context_Awareness() )->register_hooks();
+		}
 
 		if ( file_exists( REPLYAN_AI_DIR . 'includes/premium/index.php' ) ) {
 			require_once REPLYAN_AI_DIR . 'includes/premium/index.php';
@@ -102,8 +107,13 @@ final class Replyan_AI_Plugin {
 	}
 
 	public function maybe_create_tables(): void {
-		if ( get_option( 'replyan_ai_db_version', '' ) !== '1.4' ) {
+		if ( get_option( 'replyan_ai_db_version', '' ) !== '1.6' ) {
 			Replyan_AI_DB::create_tables();
+			
+			if ( class_exists( 'Replyan_AI_Context_Awareness_DB' ) ) {
+				Replyan_AI_Context_Awareness_DB::create_table();
+			}
+
 			if ( function_exists( 'replyan_ai_premium_create_tables' ) ) {
 				replyan_ai_premium_create_tables();
 			}
@@ -115,7 +125,7 @@ final class Replyan_AI_Plugin {
 			add_option( 'replyan_ai_license_checked_at', 0 );
 			add_option( 'replyan_ai_license_expires_at', 0 );
 			
-			update_option( 'replyan_ai_db_version', '1.4', false );
+			update_option( 'replyan_ai_db_version', '1.6', false );
 		}
 	}
 

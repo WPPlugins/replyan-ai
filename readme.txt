@@ -4,7 +4,7 @@ Contributors: aninostephen
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.3
+Stable tag: 1.0.4
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,11 +12,15 @@ AI chatbot for WordPress with OpenAI, Claude, Gemini, and OpenRouter support. Us
 
 == Description ==
 
-**Replyan AI** is a modern AI chatbot plugin for WordPress that **helps businesses automate customer support, answer visitor questions, generate leads, and deliver intelligent conversations 24/7 using their preferred AI provider.**
+**Replyan AI** is a powerful AI Chatbot for WordPress that helps businesses automate customer support, answer visitor questions, generate leads, recommend products, schedule appointments, and deliver intelligent human-like **conversations 24/7** using today's leading AI models.
 
-Stop worrying about replying to every customer manually. Whether you're **sleeping, working, or away from your computer**, **Replyan AI keeps engaging your visitors with natural, human-like conversations** so you never miss an opportunity to **answer questions, capture leads, or close potential sales.**
+Stop worrying about replying to every customer manually. Whether you're sleeping, working, or away from your computer, Replyan AI keeps engaging your visitors with natural, human-like conversations, so you never miss an opportunity to answer questions, capture leads, convert visitors into customers, or hand conversations to a real person when needed.
 
-Build custom AI agents for **customer support, sales, FAQs, product recommendations, bookings, and any business workflow** without writing code. Simply connect your own **OpenAI, Claude, Gemini, or OpenRouter API keys** and stay in complete control of your AI provider and costs.
+Unlike traditional chatbot plugins that rely on predefined replies, Replyan AI understands natural language, remembers conversation context, and can learn from your own website content using AI-powered Knowledge Base (RAG). This allows your AI agents to answer questions based on your WordPress website instead of generic AI knowledge.
+
+Create multiple AI agents for Customer Support, Sales, Product Recommendations, Appointment Booking, HR, Billing, Technical Support, FAQs, Receptionists, and any business workflow without writing a single line of code.
+
+Simply connect your own OpenAI, Claude, Gemini, or OpenRouter API key, choose your preferred AI model, and stay in complete control of your AI provider, API usage, and costs.
 
 
 ### Why Choose Replyan AI?
@@ -34,15 +38,32 @@ Powered by advanced AI models, Replyan AI delivers natural, friendly, and intell
 Connect your own OpenAI, Claude, Gemini, or OpenRouter API keys. You're never locked into a single AI provider and always stay in control of your API usage and costs.
 
 ### Features
+
 * 🤖 Multiple AI Providers (OpenAI, Claude, Gemini, OpenRouter)
+* 🧠 Multiple AI Agents with Unique Personalities
 * 💬 Floating AI Chat Widget
-* 🧠 Custom AI Agents / Multiple AI Agent
-* 🎨 Fully Customizable Widget
-* 📜 Messages History
-    * Notes
-    * Leads form
+* 🎨 Fully Customizable Chat Widget
+* 🧠 Context-Aware Conversations
+* 💬 Human-Like AI Responses
+* 📈 Lead Generation & Contact Collection
+* 📜 Conversation History
+    * Visitor Notes
+    * Lead Forms
+    * AI Conversation Insights Summaries
 * 👨‍💼 Live Agent Takeover
-* ⚡ Easy Setup and Configuration
+* 📚 AI Knowledge Base (RAG)
+    * WordPress Posts
+    * WordPress Pages
+    * WooCommerce Products
+    * Custom Post Types
+* 📜 Dynamic Forms
+    * Create Appointment form
+    * Create Lead form
+    * Create Feedback form
+    * Etc..
+* ⚡ Easy Setup & Configuration
+* 🔒 Bring Your Own AI Provider & API Keys
+* 🌐 Supports the Latest AI Models
 
 Learn how to set up Replyan AI, connect your AI provider, create an AI agent, and test the chatbot widget.
 

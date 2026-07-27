@@ -117,6 +117,15 @@ final class Replyan_AI_Admin {
 
 		$this->pages[] = add_submenu_page(
 			Replyan_AI_Settings::SETTINGS_PAGE,
+			__( 'Support', 'replyan-ai' ),
+			__( 'Support', 'replyan-ai' ),
+			'manage_options',
+			'replyan-ai-support',
+			array( $this, 'render_page' )
+		);
+
+		$this->pages[] = add_submenu_page(
+			Replyan_AI_Settings::SETTINGS_PAGE,
 			__( 'Tutorial', 'replyan-ai' ) . ' <span class="dashicons dashicons-external" style="font-size:15px; margin-top:3px;"></span>',
 			__( 'Tutorial', 'replyan-ai' ) . ' <span class="dashicons dashicons-external" style="font-size:15px; margin-top:3px;"></span>',
 			'manage_options',
@@ -175,6 +184,8 @@ final class Replyan_AI_Admin {
 			$active_tab = 'forms';
 		} elseif ( $page === 'replyan-ai-licenses' ) {
 			$active_tab = 'licenses';
+		} elseif ( $page === 'replyan-ai-support' ) {
+			$active_tab = 'support';
 		}
 
 		$raw_expires_at = get_option( 'replyan_ai_license_expires_at', '' );
@@ -187,6 +198,7 @@ final class Replyan_AI_Admin {
 			'replyan-ai-admin',
 			'replyan_ai_admin',
 			array(
+				'siteUrl'           => site_url(),
 				'ajaxUrl'           => admin_url( 'admin-ajax.php' ),
 				'pluginUrl'         => REPLYAN_AI_URL,
 				'saasApiUrl'        => REPLYAN_AI_SAAS_URL,
@@ -206,7 +218,10 @@ final class Replyan_AI_Admin {
 				'has_leads'            => class_exists( 'Replyan_AI_Leads' ),
 				'has_forms'            => class_exists( 'Replyan_AI_Forms' ),
 				'has_conversation_insights' => class_exists( 'Replyan_Conversation_Insights' ),
+				'has_context_awareness' => class_exists( 'Replyan_AI_Context_Awareness' ),
+				'has_woocommerce'      => class_exists( 'WooCommerce' ),
 				'total_agents'         => count( Replyan_AI_DB::get_agents() ),
+				'pm'				   => 'paypal',
 				'is_pro'               => Replyan_AI_License::isPro(),
 				'license'              => array(
 					'key'      		=> get_option( 'replyan_ai_license_key', '' ),
@@ -381,14 +396,22 @@ final class Replyan_AI_Admin {
 			
 			$license_data = $data['data'] ?? array();
 
-			$expires_at = '';
-			if ( is_array( $license_data ) && isset( $license_data['subscription']['attributes']['renews_at'] ) ) {
-				$expires_at = sanitize_text_field( $license_data['subscription']['attributes']['renews_at'] );
+			$expires_at = sanitize_text_field( wp_unslash( $request->get_param( 'expires_at' ) ?? '' ) );
+			if ( empty( $expires_at ) && is_array( $license_data ) ) {
+				if ( isset( $license_data['expires_at'] ) ) {
+					$expires_at = sanitize_text_field( $license_data['expires_at'] );
+				} elseif ( isset( $license_data['subscription']['attributes']['renews_at'] ) ) {
+					$expires_at = sanitize_text_field( $license_data['subscription']['attributes']['renews_at'] );
+				}
 			}
 
-			$plan_name = '';
-			if ( is_array( $license_data ) && isset( $license_data['meta']['product_name'] ) ) {
-				$plan_name = sanitize_text_field( $license_data['meta']['product_name'] );
+			$plan_name = sanitize_text_field( wp_unslash( $request->get_param( 'plan_name' ) ?? '' ) );
+			if ( empty( $plan_name ) && is_array( $license_data ) ) {
+				if ( isset( $license_data['plan_name'] ) ) {
+					$plan_name = sanitize_text_field( $license_data['plan_name'] );
+				} elseif ( isset( $license_data['meta']['product_name'] ) ) {
+					$plan_name = sanitize_text_field( $license_data['meta']['product_name'] );
+				}
 			}
 
 			update_option( 'replyan_ai_license_expires_at', $expires_at );
@@ -430,9 +453,10 @@ final class Replyan_AI_Admin {
 	}
 
 	public function rest_get_sessions( WP_REST_Request $request ) {
-		$page = absint( $request->get_param( 'page' ) ?: 1 );
+		$page          = absint( $request->get_param( 'page' ) ?: 1 );
+		$per_page      = absint( $request->get_param( 'per_page' ) ?: 10 );
 		$source_filter = sanitize_text_field( wp_unslash( $request->get_param( 'source_filter' ) ?? 'all' ) );
-		$data = Replyan_AI_DB::get_sessions( $page, 30, $source_filter );
+		$data          = Replyan_AI_DB::get_sessions( $page, $per_page, $source_filter );
 
 		return rest_ensure_response( array(
 			'success' => true,

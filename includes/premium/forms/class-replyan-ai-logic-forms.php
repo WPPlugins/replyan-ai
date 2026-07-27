@@ -9,12 +9,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class Replyan_AI_Logic_Forms {
+class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 
 	/**
 	 * Register hooks.
 	 */
 	public function register_hooks(): void {
+		require_once __DIR__ . '/class-replyan-ai-form-settings.php';
+		require_once __DIR__ . '/class-replyan-ai-appointment-validator.php';
+
 		// Standalone Forms
 		add_action( 'init', array( $this, 'add_rewrite_rules' ) );
 		add_filter( 'query_vars', array( $this, 'add_query_vars' ) );
@@ -32,6 +35,7 @@ class Replyan_AI_Logic_Forms {
 		// Submissions
 		add_action( 'wp_ajax_replyan_ai_get_form_submissions', array( $this, 'get_form_submissions' ) );
 		add_action( 'wp_ajax_replyan_ai_export_form_submissions', array( $this, 'export_form_submissions' ) );
+		add_action( 'wp_ajax_replyan_ai_edit_form_submission', array( $this, 'edit_form_submission' ) );
 
 		// Agent Forms Mapping
 		add_action( 'wp_ajax_replyan_ai_get_agent_forms', array( $this, 'get_agent_forms' ) );
@@ -42,17 +46,35 @@ class Replyan_AI_Logic_Forms {
 		add_action( 'wp_ajax_nopriv_replyan_ai_get_dynamic_form', array( $this, 'get_dynamic_form' ) );
 		add_action( 'wp_ajax_replyan_ai_submit_dynamic_form', array( $this, 'submit_dynamic_form' ) );
 		add_action( 'wp_ajax_nopriv_replyan_ai_submit_dynamic_form', array( $this, 'submit_dynamic_form' ) );
+		add_action( 'wp_ajax_replyan_ai_get_available_slots', array( $this, 'get_available_slots' ) );
+		add_action( 'wp_ajax_nopriv_replyan_ai_get_available_slots', array( $this, 'get_available_slots' ) );
 
-		// System Prompt Injection
-		add_filter( 'replyan_ai_system_prompt', array( $this, 'inject_forms_into_system_prompt' ), 10, 3 );
+		// Register with Intent Engine
+		if ( class_exists( 'Replyan_AI_Intent_Engine' ) ) {
+			Replyan_AI_Intent_Engine::instance()->register_intent( $this );
+		}
 	}
 
 	/**
-	 * Inject dynamic forms capability into system prompt.
+	 * Get the unique action name for this intent.
 	 */
-	public function inject_forms_into_system_prompt( string $prompt, string $session_id, int $agent_id ): string {
+	public function get_action_name(): string {
+		return 'show_form';
+	}
+
+	/**
+	 * Handle the parsed intent (optional logic).
+	 */
+	public function handle( array $payload, string $session_id, array $context = array() ): array {
+		return $payload; // Frontend handles the display logic natively.
+	}
+
+	/**
+	 * Get dynamic forms capability instructions.
+	 */
+	public function get_instructions( string $session_id, int $agent_id ): string {
 		if ( ! $agent_id ) {
-			return $prompt;
+			return '';
 		}
 
 		global $wpdb;
@@ -61,7 +83,7 @@ class Replyan_AI_Logic_Forms {
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$forms = $wpdb->get_results( $wpdb->prepare( "
-			SELECT f.name, f.slug, f.ai_instruction, f.description 
+			SELECT f.id, f.name, f.slug, f.ai_instruction, f.description 
 			FROM {$forms_table} f
 			INNER JOIN {$agent_forms_table} af ON f.id = af.form_id
 			WHERE af.agent_id = %d AND f.status = 'active'
@@ -69,25 +91,48 @@ class Replyan_AI_Logic_Forms {
 		// phpcs:enable
 
 		if ( empty( $forms ) ) {
-			return $prompt;
+			return '';
 		}
 
-		$form_instructions = "\n\n=== DYNAMIC FORMS CAPABILITY ===\n";
-		$form_instructions .= "You have the ability to show specific forms to the user to capture structured data. ";
-		$form_instructions .= "If the user's request matches the criteria for a form, you MUST output ONLY the following JSON payload and absolutely NO other text:\n";
-		$form_instructions .= '{"reply": "Conversational text here (optional, use for mixed intent or greetings before showing the form)", "action": "show_form", "form_id": "slug-of-the-form", "form_name": "Name of the form", "internal_description": "Short description to show above the form"}' . "\n\n";
+		$form_instructions = "\"show_form\": Use this action to capture structured data from the user. You MUST output EXACTLY this JSON structure:\n";
+		$form_instructions .= '{"reply": "Conversational text...", "action": "show_form", "form_id": "slug-of-the-form"}' . "\n";
 		$form_instructions .= "Available Forms:\n";
 
 		foreach ( $forms as $form ) {
 			$form_instructions .= "- Name: {$form->name}\n";
 			$form_instructions .= "  Slug (form_id): {$form->slug}\n";
 			$form_instructions .= "  When to trigger this form: {$form->ai_instruction}\n";
-			$form_instructions .= "  Internal Description: " . ( $form->description ?: 'Please fill out this form.' ) . "\n\n";
+			$form_instructions .= "  Internal Description: " . ( $form->description ?: 'Please fill out this form.' ) . "\n";
+			
+			if ( class_exists( 'Replyan_AI_Form_Settings' ) ) {
+				$settings = Replyan_AI_Form_Settings::get_settings( $form->id );
+				if ( ! empty( $settings['is_appointment_settings'] ) ) {
+					$form_instructions .= "  BUSINESS RULES (You MUST enforce these before offering an appointment):\n";
+					if ( ! empty( $settings['time_range'] ) && is_array( $settings['time_range'] ) ) {
+						$form_instructions .= "    - Business Hours: {$settings['time_range'][0]} to {$settings['time_range'][1]}\n";
+					}
+					if ( ! empty( $settings['time_interval'] ) ) {
+						$form_instructions .= "    - Time slots are only available every {$settings['time_interval']} minutes.\n";
+					}
+					if ( ! empty( $settings['max_appointments_per_day'] ) ) {
+						$form_instructions .= "    - Max total appointments per day: {$settings['max_appointments_per_day']}\n";
+					}
+					if ( ! empty( $settings['max_appointments_per_slot'] ) ) {
+						$form_instructions .= "    - Max appointments per exact time slot: {$settings['max_appointments_per_slot']}\n";
+					}
+					if ( ! empty( $settings['max_appointments_per_customer'] ) ) {
+						$form_instructions .= "    - Max appointments per customer per day: {$settings['max_appointments_per_customer']}\n";
+					}
+					if ( ! empty( $settings['overlap_time_period'] ) ) {
+						$unit = ! empty( $settings['overlap_time_unit'] ) ? $settings['overlap_time_unit'] : 'minutes';
+						$form_instructions .= "    - Buffer/overlap period: There MUST be at least a {$settings['overlap_time_period']} {$unit} gap between appointments.\n";
+					}
+				}
+			}
+			$form_instructions .= "\n";
 		}
 
-		$form_instructions .= "Remember: When triggering a form, output ONLY the JSON string. Do not wrap it in markdown. Do not include conversational text outside the JSON object. Put any conversational text inside the 'reply' key.";
-
-		return $prompt . $form_instructions;
+		return trim( $form_instructions );
 	}
 
 	/**
@@ -142,6 +187,13 @@ class Replyan_AI_Logic_Forms {
 		$forms = $wpdb->get_results( $wpdb->prepare( $query, $args ), ARRAY_A );
 		// phpcs:enable
 
+		// Append settings to each form
+		if ( ! empty( $forms ) && class_exists( 'Replyan_AI_Form_Settings' ) ) {
+			foreach ( $forms as &$form ) {
+				$form['settings'] = Replyan_AI_Form_Settings::get_settings( (int) $form['id'] );
+			}
+		}
+
 		wp_send_json_success( array(
 			'forms' => $forms,
 			'total' => (int) $total,
@@ -194,13 +246,21 @@ class Replyan_AI_Logic_Forms {
 		if ( $form_id ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$wpdb->update( $table, $form_data, array( 'id' => $form_id ) );
-			wp_send_json_success( array( 'id' => $form_id ) );
+			$saved_id = $form_id;
 		} else {
 			$form_data['created_at'] = current_time( 'mysql' );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$wpdb->insert( $table, $form_data );
-			wp_send_json_success( array( 'id' => $wpdb->insert_id ) );
+			$saved_id = $wpdb->insert_id;
 		}
+
+		if ( isset( $data['settings'] ) && is_array( $data['settings'] ) ) {
+			if ( class_exists( 'Replyan_AI_Form_Settings' ) ) {
+				Replyan_AI_Form_Settings::save_settings( $saved_id, $data['settings'] );
+			}
+		}
+
+		wp_send_json_success( array( 'id' => $saved_id ) );
 	}
 
 	/**
@@ -311,7 +371,9 @@ class Replyan_AI_Logic_Forms {
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing
 		$form_id  = isset( $_POST['form_id'] ) ? intval( $_POST['form_id'] ) : 0;
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing
-		$search   = isset( $_POST['search'] ) ? sanitize_text_field( wp_unslash( $_POST['search'] ) ) : '';
+		$search      = isset( $_POST['search'] ) ? sanitize_text_field( wp_unslash( $_POST['search'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$date_filter = isset( $_POST['date_filter'] ) ? sanitize_text_field( wp_unslash( $_POST['date_filter'] ) ) : '';
 
 		$offset = ( $page - 1 ) * $per_page;
 		$where  = 'WHERE 1=1';
@@ -323,8 +385,26 @@ class Replyan_AI_Logic_Forms {
 		}
 
 		if ( $search ) {
-			$where .= ' AND values LIKE %s';
+			$where .= ' AND `values` LIKE %s';
 			$args[] = '%' . $wpdb->esc_like( $search ) . '%';
+		}
+
+		if ( $date_filter ) {
+			if ( class_exists( 'Replyan_AI_Form_Settings' ) ) {
+				$settings = Replyan_AI_Form_Settings::get_settings( $form_id );
+				if ( isset( $settings['is_appointment_settings'] ) && ! empty( $settings['is_appointment_settings'] ) && $settings['is_appointment_settings'] ) {
+					// Search inside the JSON values for the appointment date
+					$where .= ' AND `values` LIKE %s';
+					$args[] = '%' . $wpdb->esc_like( $date_filter ) . '%';
+				} else {
+					// Search by creation date
+					$where .= ' AND DATE(created_at) = %s';
+					$args[] = $date_filter;
+				}
+			} else {
+				$where .= ' AND DATE(created_at) = %s';
+				$args[] = $date_filter;
+			}
 		}
 
 		$query       = "SELECT * FROM {$table} {$where} ORDER BY created_at DESC LIMIT %d OFFSET %d";
@@ -357,10 +437,67 @@ class Replyan_AI_Logic_Forms {
 			'page'        => $page,
 			'fields'      => $fields,
 		) );
+		wp_die();
 	}
 
 	/**
-	 * Export form submissions as CSV.
+	 * Edit a form submission.
+	 */
+	public function edit_form_submission(): void {
+		$this->verify_admin_ajax();
+
+		$submission_id = isset( $_POST['submission_id'] ) ? intval( $_POST['submission_id'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$values_json   = isset( $_POST['values'] ) ? wp_unslash( $_POST['values'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.NonceVerification.Missing
+
+		if ( ! $submission_id || empty( $values_json ) ) {
+			wp_send_json_error( array( 'message' => __( 'Missing required parameters.', 'replyan-ai' ) ) );
+		}
+
+		$decoded_values = json_decode( $values_json, true );
+		if ( ! is_array( $decoded_values ) ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid values payload.', 'replyan-ai' ) ) );
+		}
+
+		global $wpdb;
+		$table_name = $wpdb->prefix . 'replyan_form_submissions';
+
+		// Fetch existing submission
+		$existing = $wpdb->get_row( $wpdb->prepare( "SELECT `values` FROM {$table_name} WHERE id = %d", $submission_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+		if ( ! $existing ) {
+			wp_send_json_error( array( 'message' => __( 'Submission not found.', 'replyan-ai' ) ) );
+		}
+
+		$current_values = json_decode( $existing['values'], true );
+		if ( ! is_array( $current_values ) ) {
+			$current_values = array();
+		}
+
+		// Merge new values
+		foreach ( $decoded_values as $k => $v ) {
+			$current_values[ sanitize_text_field( $k ) ] = sanitize_textarea_field( $v );
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$updated = $wpdb->update(
+			$table_name,
+			array(
+				'values'     => wp_json_encode( $current_values ),
+				'updated_at' => current_time( 'mysql' ),
+			),
+			array( 'id' => $submission_id ),
+			array( '%s', '%s' ),
+			array( '%d' )
+		);
+
+		if ( false === $updated ) {
+			wp_send_json_error( array( 'message' => __( 'Failed to update submission.', 'replyan-ai' ) ) );
+		}
+
+		wp_send_json_success( array( 'message' => __( 'Submission updated successfully.', 'replyan-ai' ) ) );
+	}
+
+	/**
+	 * Export form submissions. as CSV.
 	 */
 	public function export_form_submissions(): void {
 		$this->verify_admin_ajax();
@@ -485,6 +622,26 @@ class Replyan_AI_Logic_Forms {
 		if ( ! $form_id ) {
 			wp_send_json_error( array( 'message' => 'Invalid form.' ) );
 		}
+		
+		$decoded_values = json_decode( $values, true );
+		if ( ! is_array( $decoded_values ) ) {
+			$decoded_values = array();
+		}
+
+		if ( class_exists( 'Replyan_AI_Form_Settings' ) ) {
+			$settings = Replyan_AI_Form_Settings::get_settings( $form_id );
+			if ( ! empty( $settings['is_appointment_settings'] ) ) {
+				if ( ! class_exists( 'Replyan_AI_Appointment_Validator' ) ) {
+					require_once __DIR__ . '/class-replyan-ai-appointment-validator.php';
+				}
+				$validator = new Replyan_AI_Appointment_Validator( $form_id );
+				$validation = $validator->validate_submission( get_current_user_id() ?: 0, $session_id, $decoded_values );
+				
+				if ( is_wp_error( $validation ) ) {
+					wp_send_json_error( array( 'message' => $validation->get_error_message() ) );
+				}
+			}
+		}
 
 		global $wpdb;
 		$table = $wpdb->prefix . 'replyan_form_submissions';
@@ -563,6 +720,39 @@ class Replyan_AI_Logic_Forms {
 		}
 
 		wp_send_json_success();
+	}
+
+	public function get_available_slots(): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$form_id    = isset( $_POST['form_id'] ) ? intval( $_POST['form_id'] ) : 0;
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$date       = isset( $_POST['date'] ) ? sanitize_text_field( wp_unslash( $_POST['date'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$session_id = isset( $_POST['session_id'] ) ? sanitize_text_field( wp_unslash( $_POST['session_id'] ) ) : '';
+
+		if ( ! $form_id || empty( $date ) ) {
+			wp_send_json_error( array( 'message' => 'Missing form ID or date.' ) );
+		}
+
+		if ( class_exists( 'Replyan_AI_Form_Settings' ) ) {
+			$settings = Replyan_AI_Form_Settings::get_settings( $form_id );
+			if ( empty( $settings['is_appointment_settings'] ) ) {
+				wp_send_json_error( array( 'message' => 'Not an appointment form.' ) );
+			}
+
+			if ( ! class_exists( 'Replyan_AI_Appointment_Validator' ) ) {
+				require_once __DIR__ . '/class-replyan-ai-appointment-validator.php';
+			}
+			$validator = new Replyan_AI_Appointment_Validator( $form_id );
+			
+			$slots = $validator->get_available_slots( get_current_user_id() ?: 0, $session_id, $date );
+			
+			wp_send_json_success( array(
+				'slots' => $slots
+			) );
+		}
+
+		wp_send_json_error( array( 'message' => 'Appointment settings not found.' ) );
 	}
 
 	public function add_rewrite_rules(): void {

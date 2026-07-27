@@ -68,6 +68,7 @@ final class Replyan_AI_DB {
 			model VARCHAR(100) NOT NULL,
 			temperature FLOAT NOT NULL DEFAULT 0.8,
 			max_tokens INT(11) NOT NULL DEFAULT 1000,
+			include_woocommerce TINYINT(1) DEFAULT 0,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			PRIMARY KEY  (id)
 		) {$charset_collate};";
@@ -127,6 +128,13 @@ final class Replyan_AI_DB {
 		if ( ! $agent_id_row ) {
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 			$wpdb->query( "ALTER TABLE {$sessions_table} ADD COLUMN agent_id BIGINT(20) UNSIGNED DEFAULT 0 AFTER unread_count_user" );
+		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$include_woo_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'include_woocommerce'" );
+		if ( ! $include_woo_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN include_woocommerce TINYINT(1) DEFAULT 0 AFTER max_tokens" );
 		}
 	}
 
@@ -387,8 +395,9 @@ final class Replyan_AI_DB {
 			'model'       => sanitize_text_field( $data['model'] ?? 'gpt-4.1-mini' ),
 			'temperature' => (float) ( $data['temperature'] ?? 0.8 ),
 			'max_tokens'  => absint( $data['max_tokens'] ?? 1000 ),
+			'include_woocommerce' => isset( $data['include_woocommerce'] ) ? (int) $data['include_woocommerce'] : 0,
 		);
-		$format = array( '%s', '%s', '%s', '%s', '%s', '%f', '%d' );
+		$format = array( '%s', '%s', '%s', '%s', '%s', '%f', '%d', '%d' );
 
 		if ( ! empty( $data['id'] ) ) {
 			// Update existing agent
@@ -417,6 +426,22 @@ final class Replyan_AI_DB {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Get a single AI Agent by ID.
+	 *
+	 * @param int $id Agent ID.
+	 * @return array|false Agent data array or false if not found.
+	 */
+	public static function get_agent_by_id( int $id ) {
+		global $wpdb;
+		$table = $wpdb->prefix . 'replyan_ai_agents';
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$agent = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ), ARRAY_A );
+
+		return $agent ? $agent : false;
 	}
 
 	/**

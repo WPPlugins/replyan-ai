@@ -39,6 +39,10 @@ final class Replyan_AI_Settings {
 			'display_mode'     => 'floating',
 			'settings_version' => '2',
 			'default_agent_id' => 0,
+			'embedding_provider' => '',
+			'embedding_model'    => '',
+			'similarity_threshold' => 0.75,
+			'knowledge_sources'  => array( 'post', 'page' ),
 		);
 	}
 
@@ -106,6 +110,10 @@ final class Replyan_AI_Settings {
 		$output['temperature']      = (string) min( 2, max( 0, (float) ( $input['temperature'] ?? $defaults['temperature'] ) ) );
 		$output['max_tokens']       = (string) min( 4000, max( 50, absint( $input['max_tokens'] ?? $defaults['max_tokens'] ) ) );
 		$output['default_agent_id'] = absint( $input['default_agent_id'] ?? ( $current['default_agent_id'] ?? $defaults['default_agent_id'] ) );
+		$output['knowledge_sources']= isset( $input['knowledge_sources'] ) && is_array( $input['knowledge_sources'] ) ? array_map( 'sanitize_text_field', $input['knowledge_sources'] ) : $defaults['knowledge_sources'];
+		$output['embedding_provider']= sanitize_text_field( $input['embedding_provider'] ?? $defaults['embedding_provider'] );
+		$output['embedding_model']   = sanitize_text_field( $input['embedding_model'] ?? $defaults['embedding_model'] );
+		$output['similarity_threshold'] = (float) min( 0.99, max( 0.1, (float) ( $input['similarity_threshold'] ?? $defaults['similarity_threshold'] ) ) );
 		$output['settings_version'] = '2';
 
 		$new_api_key    = sanitize_text_field( $input['api_key'] ?? '' );
