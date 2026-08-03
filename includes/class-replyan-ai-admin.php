@@ -402,6 +402,8 @@ final class Replyan_AI_Admin {
 					$expires_at = sanitize_text_field( $license_data['expires_at'] );
 				} elseif ( isset( $license_data['subscription']['attributes']['renews_at'] ) ) {
 					$expires_at = sanitize_text_field( $license_data['subscription']['attributes']['renews_at'] );
+				} elseif ( isset( $license_data['license_key']['expires_at'] ) ) {
+					$expires_at  = sanitize_text_field( $license_data['license_key']['expires_at'] );
 				}
 			}
 
