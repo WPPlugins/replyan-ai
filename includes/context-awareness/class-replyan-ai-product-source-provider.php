@@ -15,6 +15,9 @@ class Replyan_AI_Product_Source_Provider implements Replyan_AI_Source_Provider_I
 			return array();
 		}
 
+		$settings         = Replyan_AI_Settings::get();
+		$index_permalinks = ! isset( $settings['index_permalinks'] ) || '0' !== (string) $settings['index_permalinks'];
+
 		$products = wc_get_products( array(
 			'status' => 'publish',
 			'limit'  => -1,
@@ -23,11 +26,15 @@ class Replyan_AI_Product_Source_Provider implements Replyan_AI_Source_Provider_I
 		$documents = array();
 		foreach ( $products as $product ) {
 			$post_id = $product->get_id();
+			$url     = $product->get_permalink();
 			
 			$content_blocks = array();
 			
-			// Basic Info
+			// Basic Info & Link
 			$content_blocks[] = 'Product: ' . $product->get_name();
+			if ( $index_permalinks && $url ) {
+				$content_blocks[] = 'Link: ' . $url;
+			}
 			
 			// Price
 			$price_string = 'Price: ' . wp_strip_all_tags( wc_price( $product->get_price() ) );

@@ -73,30 +73,57 @@ class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 	 * Get dynamic forms capability instructions.
 	 */
 	public function get_instructions( string $session_id, int $agent_id ): string {
-		if ( ! $agent_id ) {
-			return '';
-		}
-
 		global $wpdb;
 		$forms_table       = $wpdb->prefix . 'replyan_forms';
 		$agent_forms_table = $wpdb->prefix . 'replyan_agent_forms';
 
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
-		$forms = $wpdb->get_results( $wpdb->prepare( "
-			SELECT f.id, f.name, f.slug, f.ai_instruction, f.description 
-			FROM {$forms_table} f
-			INNER JOIN {$agent_forms_table} af ON f.id = af.form_id
-			WHERE af.agent_id = %d AND f.status = 'active'
-		", $agent_id ) );
-		// phpcs:enable
+		// If no agent_id provided, try to find the active or default agent
+		if ( ! $agent_id ) {
+			$settings = Replyan_AI_Settings::get();
+			$agent_id = ! empty( $settings['default_agent_id'] ) ? (int) $settings['default_agent_id'] : 0;
+			if ( ! $agent_id ) {
+				$agents_table = $wpdb->prefix . 'replyan_ai_agents';
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+				$latest_agent = $wpdb->get_row( "SELECT id FROM {$agents_table} ORDER BY created_at DESC LIMIT 1", ARRAY_A );
+				$agent_id     = $latest_agent ? (int) $latest_agent['id'] : 0;
+			}
+		}
+
+		$forms = array();
+		if ( $agent_id ) {
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+			$forms = $wpdb->get_results( $wpdb->prepare( "
+				SELECT f.id, f.name, f.slug, f.ai_instruction, f.description 
+				FROM {$forms_table} f
+				INNER JOIN {$agent_forms_table} af ON f.id = af.form_id
+				WHERE af.agent_id = %d AND f.status = 'active'
+			", $agent_id ) );
+			// phpcs:enable
+		}
+
+		// Fallback: If no forms mapped to specific agent, get all active forms
+		if ( empty( $forms ) ) {
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+			$forms = $wpdb->get_results( "
+				SELECT id, name, slug, ai_instruction, description 
+				FROM {$forms_table} 
+				WHERE status = 'active'
+			" );
+			// phpcs:enable
+		}
 
 		if ( empty( $forms ) ) {
 			return '';
 		}
 
-		$form_instructions = "\"show_form\": Use this action to capture structured data from the user. You MUST output EXACTLY this JSON structure:\n";
-		$form_instructions .= '{"reply": "Conversational text...", "action": "show_form", "form_id": "slug-of-the-form"}' . "\n";
-		$form_instructions .= "Available Forms:\n";
+		$form_instructions  = "\"show_form\": Use this action whenever the user expresses ANY intent or desire to book, schedule, make an appointment, fill out a form, inquire, register, or submit information matching an available form.\n";
+		$form_instructions .= "CRITICAL RULES FOR FORMS:\n";
+		$form_instructions .= "- When a user wants to make an appointment, schedule a viewing, or book a visit (e.g. 'i want to make appointment tommorow', 'can i schedule an appointment', 'book a viewing', 'appointment please'), you MUST IMMEDIATELY trigger the \"show_form\" action.\n";
+		$form_instructions .= "- Do NOT ask the user for their name, phone number, email, date, or time in conversation text. The interactive form is designed to collect these details directly!\n";
+		$form_instructions .= "- In the JSON \"reply\" field, provide a friendly and helpful invitation to open and fill out the form.\n";
+		$form_instructions .= "You MUST output EXACTLY this JSON structure:\n";
+		$form_instructions .= '{"reply": "Polite invitation message...", "action": "show_form", "form_id": "slug-of-the-form"}' . "\n\n";
+		$form_instructions .= "Available Forms to trigger:\n";
 
 		foreach ( $forms as $form ) {
 			$form_instructions .= "- Name: {$form->name}\n";

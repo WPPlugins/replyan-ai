@@ -22,37 +22,59 @@ class Replyan_AI_Content_Chunker {
 	 * @return array Array of string chunks.
 	 */
 	public function chunk( string $content ): array {
-		if ( empty( trim( $content ) ) ) {
+		$content = trim( $content );
+		if ( empty( $content ) ) {
 			return array();
 		}
 
 		$chunk_size_chars = self::CHUNK_SIZE_TOKENS * self::CHARS_PER_TOKEN;
 		$overlap_chars    = self::OVERLAP_TOKENS * self::CHARS_PER_TOKEN;
 
-		// Wordwrap the string to roughly chunk_size_chars, breaking at spaces
-		$wrapped = wordwrap( $content, $chunk_size_chars, "\n", false );
-		$lines   = explode( "\n", $wrapped );
+		// If content comfortably fits within one chunk, preserve entire structure intact
+		if ( strlen( $content ) <= $chunk_size_chars ) {
+			return array( $content );
+		}
 
-		$chunks = array();
-		$current_chunk = '';
+		// Split by paragraphs/blocks first
+		$blocks  = explode( "\n\n", $content );
+		$chunks  = array();
+		$current = '';
 
-		foreach ( $lines as $line ) {
-			if ( strlen( $current_chunk ) + strlen( $line ) > $chunk_size_chars ) {
-				if ( ! empty( $current_chunk ) ) {
-					$chunks[] = trim( $current_chunk );
-					// Keep overlap
-					$overlap_text = substr( $current_chunk, -$overlap_chars );
-					$current_chunk = $overlap_text . ' ' . $line;
-				} else {
-					$current_chunk = $line;
-				}
+		foreach ( $blocks as $block ) {
+			$block = trim( $block );
+			if ( empty( $block ) ) {
+				continue;
+			}
+
+			// If a single block exceeds chunk size, split by lines/words
+			if ( strlen( $block ) > $chunk_size_chars ) {
+				$sub_lines = explode( "\n", wordwrap( $block, $chunk_size_chars, "\n", false ) );
 			} else {
-				$current_chunk .= ( empty( $current_chunk ) ? '' : ' ' ) . $line;
+				$sub_lines = array( $block );
+			}
+
+			foreach ( $sub_lines as $line ) {
+				$line = trim( $line );
+				if ( empty( $line ) ) {
+					continue;
+				}
+
+				if ( strlen( $current ) + strlen( $line ) + 2 > $chunk_size_chars ) {
+					if ( ! empty( $current ) ) {
+						$chunks[] = trim( $current );
+						$overlap_text = substr( $current, -$overlap_chars );
+						$current      = $overlap_text . "\n\n" . $line;
+					} else {
+						$current = $line;
+					}
+				} else {
+					$current .= ( empty( $current ) ? '' : "\n\n" ) . $line;
+				}
 			}
 		}
 
-		if ( ! empty( $current_chunk ) ) {
-			$chunks[] = trim( $current_chunk );
+		if ( ! empty( $current ) ) {
+			$chunks[] = trim( $current );
 		}
 
 		return $chunks;

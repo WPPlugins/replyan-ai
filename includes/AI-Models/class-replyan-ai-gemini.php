@@ -91,7 +91,7 @@ final class Replyan_AI_Gemini {
 		return wp_remote_post(
 			$url,
 			array(
-				'timeout' => 45,
+				'timeout' => isset( $settings['timeout'] ) ? absint( $settings['timeout'] ) : 60,
 				'headers' => array(
 					'Content-Type' => 'application/json',
 				),

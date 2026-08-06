@@ -73,7 +73,7 @@ final class Replyan_AI_Anthropic {
 		return wp_remote_post(
 			Replyan_AI_Endpoints::ANTHROPIC_MESSAGES->value,
 			array(
-				'timeout' => 45,
+				'timeout' => isset( $settings['timeout'] ) ? absint( $settings['timeout'] ) : 60,
 				'headers' => array(
 					'x-api-key'         => $api_key,
 					'anthropic-version' => '2023-06-01',

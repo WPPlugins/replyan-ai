@@ -43,6 +43,8 @@ final class Replyan_AI_Settings {
 			'embedding_model'    => '',
 			'similarity_threshold' => 0.75,
 			'knowledge_sources'  => array( 'post', 'page' ),
+			'index_permalinks'   => '1',
+			'cpt_fields_config'  => array(),
 		);
 	}
 
@@ -111,6 +113,24 @@ final class Replyan_AI_Settings {
 		$output['max_tokens']       = (string) min( 4000, max( 50, absint( $input['max_tokens'] ?? $defaults['max_tokens'] ) ) );
 		$output['default_agent_id'] = absint( $input['default_agent_id'] ?? ( $current['default_agent_id'] ?? $defaults['default_agent_id'] ) );
 		$output['knowledge_sources']= isset( $input['knowledge_sources'] ) && is_array( $input['knowledge_sources'] ) ? array_map( 'sanitize_text_field', $input['knowledge_sources'] ) : $defaults['knowledge_sources'];
+		$output['index_permalinks'] = empty( $input['index_permalinks'] ) ? '0' : '1';
+		if ( isset( $input['cpt_fields_config'] ) && is_array( $input['cpt_fields_config'] ) ) {
+			$clean_cpt_config = array();
+			foreach ( $input['cpt_fields_config'] as $cpt_key => $cpt_val ) {
+				$clean_key = sanitize_key( $cpt_key );
+				if ( ! empty( $clean_key ) && is_array( $cpt_val ) ) {
+					$clean_cpt_config[ $clean_key ] = array(
+						'include_content'   => ! empty( $cpt_val['include_content'] ),
+						'include_permalink' => ! empty( $cpt_val['include_permalink'] ),
+						'taxonomies'        => isset( $cpt_val['taxonomies'] ) && is_array( $cpt_val['taxonomies'] ) ? array_values( array_map( 'sanitize_text_field', $cpt_val['taxonomies'] ) ) : array(),
+						'custom_fields'     => isset( $cpt_val['custom_fields'] ) && is_array( $cpt_val['custom_fields'] ) ? array_values( array_map( 'sanitize_text_field', $cpt_val['custom_fields'] ) ) : array(),
+					);
+				}
+			}
+			$output['cpt_fields_config'] = $clean_cpt_config;
+		} else {
+			$output['cpt_fields_config'] = $current['cpt_fields_config'] ?? array();
+		}
 		$output['embedding_provider']= sanitize_text_field( $input['embedding_provider'] ?? $defaults['embedding_provider'] );
 		$output['embedding_model']   = sanitize_text_field( $input['embedding_model'] ?? $defaults['embedding_model'] );
 		$output['similarity_threshold'] = (float) min( 0.99, max( 0.1, (float) ( $input['similarity_threshold'] ?? $defaults['similarity_threshold'] ) ) );

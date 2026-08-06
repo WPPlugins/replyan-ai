@@ -4,7 +4,7 @@
  * Plugin Name:       Replyan AI – AI Chatbot, Customer Support & AI Agents
  * Plugin URI:        https://replyanai.online
  * Description:       Adds a configurable AI chatbot to the WordPress frontend with admin settings.
- * Version:           1.0.6
+ * Version:           1.0.7
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Stephen Anino
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'REPLYAN_AI_VERSION', '1.0.6' );
+define( 'REPLYAN_AI_VERSION', '1.0.7' );
 define( 'REPLYAN_AI_FILE', __FILE__ );
 define( 'REPLYAN_AI_DIR', plugin_dir_path( __FILE__ ) );
 define( 'REPLYAN_AI_URL', plugin_dir_url( __FILE__ ) );
@@ -39,8 +39,10 @@ require_once REPLYAN_AI_DIR . 'includes/AI-Models/class-replyan-ai-anthropic.php
 require_once REPLYAN_AI_DIR . 'includes/AI-Models/class-replyan-ai-gemini.php';
 require_once REPLYAN_AI_DIR . 'includes/AI-Models/class-replyan-ai-openrouter.php';
 require_once REPLYAN_AI_DIR . 'includes/utils/logs.php';
+require_once REPLYAN_AI_DIR . 'includes/utils/helper.php';
 require_once REPLYAN_AI_DIR . 'includes/intent/class-replyan-ai-intent-engine.php';
 require_once REPLYAN_AI_DIR . 'includes/context-awareness/class-replyan-ai-context-awareness.php';
+require_once REPLYAN_AI_DIR . 'includes/class-replyan-ai-optimization-instruction.php';
 require_once REPLYAN_AI_DIR . 'includes/class-replyan-ai-plugin.php';
 
 register_activation_hook( __FILE__, 'replyan_ai_activate' );

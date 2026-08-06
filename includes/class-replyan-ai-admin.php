@@ -201,6 +201,7 @@ final class Replyan_AI_Admin {
 				'siteUrl'           => site_url(),
 				'ajaxUrl'           => admin_url( 'admin-ajax.php' ),
 				'pluginUrl'         => REPLYAN_AI_URL,
+				'version'           => defined( 'REPLYAN_AI_VERSION' ) ? REPLYAN_AI_VERSION : '1.0.7',
 				'saasApiUrl'        => REPLYAN_AI_SAAS_URL,
 				'restUrl'           => esc_url_raw( rest_url( 'replyan/v1/admin/' ) ),
 				'restNonce'         => wp_create_nonce( 'wp_rest' ),

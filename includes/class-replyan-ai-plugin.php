@@ -45,6 +45,10 @@ final class Replyan_AI_Plugin {
 			( new Replyan_AI_Context_Awareness() )->register_hooks();
 		}
 
+		if ( class_exists( 'Replyan_AI_Optimization_Instruction' ) ) {
+			( new Replyan_AI_Optimization_Instruction() )->register_hooks();
+		}
+
 		if ( file_exists( REPLYAN_AI_DIR . 'includes/premium/index.php' ) ) {
 			require_once REPLYAN_AI_DIR . 'includes/premium/index.php';
 			if ( function_exists( 'replyan_ai_premium_register_hooks' ) ) {
@@ -100,7 +104,6 @@ final class Replyan_AI_Plugin {
 			
 			update_option( 'replyan_ai_license_checked_at', time() );
 			
-			Replyan_AI_Logs::log( 'Daily license check completed successfully.' );
 		} else {
 			Replyan_AI_Logs::log( 'Daily license check returned unexpected response (' . $status_code . '): ' . $body );
 		}

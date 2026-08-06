@@ -107,9 +107,9 @@ final class Replyan_AI_Capture_Leads {
 			return new WP_Error( 'missing_params', 'Missing session or message', array( 'status' => 400 ) );
 		}
 
-		if ( class_exists( 'Replyan_AI_Logs' ) ) {
-			Replyan_AI_Logs::log( "Background REST extraction started for message: {$user_message}" );
-		}
+		// if ( class_exists( 'Replyan_AI_Logs' ) ) {
+		// 	Replyan_AI_Logs::log( "Background REST extraction started for message: {$user_message}" );
+		// }
 
 		if ( ! class_exists( 'Replyan_AI_AJAX' ) ) {
 			require_once REPLYAN_AI_DIR . 'includes/class-replyan-ai-ajax.php';
@@ -137,9 +137,9 @@ final class Replyan_AI_Capture_Leads {
 		$body        = json_decode( wp_remote_retrieve_body( $response ), true );
 
 		if ( 200 > $status_code || 299 < $status_code ) {
-			if ( class_exists( 'Replyan_AI_Logs' ) ) {
-				Replyan_AI_Logs::log( "REST BG Extraction API Error code " . $status_code );
-			}
+			// if ( class_exists( 'Replyan_AI_Logs' ) ) {
+			// 	Replyan_AI_Logs::log( "REST BG Extraction API Error code " . $status_code );
+			// }
 			return rest_ensure_response( array( 'success' => false ) );
 		}
 
@@ -151,9 +151,9 @@ final class Replyan_AI_Capture_Leads {
 		} elseif ( isset( $body['candidates'][0]['content']['parts'][0]['text'] ) ) {
 			$extraction_reply = $body['candidates'][0]['content']['parts'][0]['text'];
 		}
-		if ( class_exists( 'Replyan_AI_Logs' ) ) {
-			Replyan_AI_Logs::log( "REST BG Extraction Reply: " . $extraction_reply );
-		}
+		// if ( class_exists( 'Replyan_AI_Logs' ) ) {
+		// 	Replyan_AI_Logs::log( "REST BG Extraction Reply: " . $extraction_reply );
+		// }
 		// Clean up potential markdown formatting from AI output
 		$cleaned_reply = preg_replace( '/```json\s*(.*?)\s*```/is', '$1', $extraction_reply );
 		$cleaned_reply = trim( $cleaned_reply );
@@ -169,9 +169,9 @@ final class Replyan_AI_Capture_Leads {
 			
 			if ( $has_valid_keys && class_exists( 'Replyan_AI_Leads' ) ) {
 				$saved = Replyan_AI_Leads::db_save_lead( $session_id, $json_data );
-				if ( class_exists( 'Replyan_AI_Logs' ) ) {
-					Replyan_AI_Logs::log( "REST BG Extraction: db_save_lead called. Result: " . ( $saved ? 'true' : 'false' ) );
-				}
+				// if ( class_exists( 'Replyan_AI_Logs' ) ) {
+				// 	Replyan_AI_Logs::log( "REST BG Extraction: db_save_lead called. Result: " . ( $saved ? 'true' : 'false' ) );
+				// }
 			}
 		}
 

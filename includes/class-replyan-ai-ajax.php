@@ -180,9 +180,9 @@ final class Replyan_AI_Ajax {
 		$actual_agent_id = isset( $agent ) && $agent ? $agent['id'] : 0;
 		
 		$provider_settings = $settings;
-		$provider_settings['system_prompt'] = apply_filters( 'replyan_ai_system_prompt', $provider_settings['system_prompt'], $session_id, $actual_agent_id );
+		$provider_settings['system_prompt'] = apply_filters( 'replyan_ai_system_prompt', $provider_settings['system_prompt'], $session_id, $actual_agent_id, $message );
 
-		Replyan_AI_Logs::log( 'Prompt: ' . $provider_settings['system_prompt'] );
+		// Replyan_AI_Logs::log( 'Prompt: ' . $provider_settings['system_prompt'] );
 		$provider      = 'openai';
 		$key_field     = 'api_key';
 		$enabled_field = 'api_key_enabled';

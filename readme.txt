@@ -4,7 +4,7 @@ Contributors: aninostephen
 Requires at least: 6.0
 Tested up to: 7.0.2
 Requires PHP: 7.4
-Stable tag: 1.0.6
+Stable tag: 1.0.7
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -193,6 +193,30 @@ https://openrouter.ai/terms
 Privacy Policy:
 https://openrouter.ai/privacy
 
+== Changelog ==
+
+= 1.0.7 (August 6, 2026) =
+* Feature: Added AI Knowledge Base & Context Awareness (RAG) with semantic chunking and vector search.
+* Feature: Full indexing support for WordPress Posts, Pages, WooCommerce Products, and Custom Post Types (CPT).
+* Feature: Granular CPT Field Configuration drawer for custom fields, ACF, and taxonomies.
+* Feature: Added Direct Permalink / URL indexing toggle so AI agents can provide clickable links to website content.
+* Feature: Added AI optimization for instructions in AI Agents.
+* Feature: Added instruction templates in AI Agents.
+
+= 1.0.6 (July 29, 2026) =
+* Feature: Dynamic Forms & AI Intent Engine for automatic Appointment, Lead, and Feedback form triggers.
+* Feature: Non-blocking background lead extraction to capture contact details from natural conversation.
+* Feature: Live Human Agent Takeover to intercept and manage ongoing chatbot conversations.
+
+= 1.0.5 (July 26, 2026) =
+* Feature: AI Conversation Insights with sentiment analysis, summaries, and visitor notes.
+* Feature: Multi-provider support for OpenAI, Anthropic Claude, Google Gemini, and OpenRouter.
+* Feature: Added Discord Community and updated Tutorial links in Support page.
+* Improvement: Fixed admin drawer and modal z-index layering with the WordPress top admin bar.
+* Improvement: Optimized vector indexing batching, content sanitization, and database performance.
+
+= 1.0.0 =
+* Initial release of Replyan AI.
 
 == Frequently Asked Questions ==
 

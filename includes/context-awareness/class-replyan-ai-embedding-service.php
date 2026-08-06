@@ -15,10 +15,30 @@ class Replyan_AI_Embedding_Service {
 	private string $model;
 	private array  $settings;
 
-	public function __construct() {
-		$this->settings = Replyan_AI_Settings::get();
+	public function __construct( ?array $settings = null ) {
+		$this->settings = $settings ?? Replyan_AI_Settings::get();
 		$this->provider = $this->settings['embedding_provider'] ?? '';
 		$this->model    = $this->settings['embedding_model'] ?? '';
+
+		// Auto-detect embedding provider and model if not explicitly set
+		if ( empty( $this->provider ) ) {
+			if ( ! empty( $this->settings['api_key'] ) ) {
+				$this->provider = 'openai';
+				if ( empty( $this->model ) ) {
+					$this->model = 'text-embedding-3-small';
+				}
+			} elseif ( ! empty( $this->settings['openrouter_api_key'] ) ) {
+				$this->provider = 'openrouter';
+				if ( empty( $this->model ) ) {
+					$this->model = 'openai/text-embedding-3-small';
+				}
+			} elseif ( ! empty( $this->settings['gemini_api_key'] ) ) {
+				$this->provider = 'gemini';
+				if ( empty( $this->model ) ) {
+					$this->model = 'text-embedding-004';
+				}
+			}
+		}
 	}
 
 	/**
@@ -30,7 +50,7 @@ class Replyan_AI_Embedding_Service {
 	 */
 	public function generate( string $text ): array {
 		if ( empty( trim( $text ) ) ) {
-			throw new Exception( 'Empty text provided for embedding.' );
+			return array();
 		}
 
 		switch ( $this->provider ) {
@@ -43,7 +63,7 @@ class Replyan_AI_Embedding_Service {
 			case 'anthropic':
 				return $this->generateAnthropic( $text ); // e.g. Voyage AI
 			default:
-				throw new Exception( 'Unsupported embedding provider.' );
+				return array();
 		}
 	}
 

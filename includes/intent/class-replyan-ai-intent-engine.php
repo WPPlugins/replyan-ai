@@ -97,7 +97,9 @@ final class Replyan_AI_Intent_Engine {
 			$engine_instructions .= ( $index + 1 ) . ". " . $instruction . "\n";
 		}
 
-		$engine_instructions .= "\nRemember: If an action is triggered, output ONLY the JSON string. Do not wrap it in markdown. Put any conversational text inside the 'reply' key.\n";
+		$engine_instructions .= "\nCRITICAL RULES FOR ACTIONS:\n";
+		$engine_instructions .= "- If an action is triggered, output ONLY the JSON string. Do not wrap it in markdown.\n";
+		$engine_instructions .= "- NEVER output conversational waiting phrases such as 'Let me check for you', 'Please hold on', 'One moment', or 'Looking that up'. Answer questions directly with facts or trigger the required action immediately.\n";
 
 		return $prompt . $engine_instructions;
 	}
@@ -111,23 +113,22 @@ final class Replyan_AI_Intent_Engine {
 
 		if ( preg_match( '/\{.*"action"\s*:\s*"[^"]+".*\}/s', $reply, $matches ) ) {
 			$json_string = $matches[0];
-			$decoded = json_decode( $json_string, true );
+			$decoded     = json_decode( $json_string, true );
 
 			if ( json_last_error() === JSON_ERROR_NONE && isset( $decoded['action'] ) ) {
-				// Capture any conversational text outside the JSON
-				$outside_text = trim( str_replace( $json_string, '', $reply ) );
-				// Clean up stray markdown artifacts
-				$outside_text = trim( preg_replace( '/^```json|```$/i', '', $outside_text ) );
-				
-				if ( ! empty( $outside_text ) && empty( $decoded['reply'] ) ) {
-					$decoded['reply'] = $outside_text;
-				}
-
 				$action = $decoded['action'];
 
 				// If it's a registered intent, let the intent handle any server-side logic
 				if ( isset( $this->intents[ $action ] ) ) {
 					$decoded = $this->intents[ $action ]->handle( $decoded, $session_id, $context );
+				} else {
+					// Capture any conversational text outside the JSON for client-side actions (like show_form)
+					$outside_text = trim( str_replace( $json_string, '', $reply ) );
+					$outside_text = trim( preg_replace( '/^```json|```$/i', '', $outside_text ) );
+					
+					if ( ! empty( $outside_text ) && empty( $decoded['reply'] ) ) {
+						$decoded['reply'] = $outside_text;
+					}
 				}
 
 				// If the intent unset the action, it means it fully handled the request and wants to output plain text.

@@ -46,7 +46,7 @@ final class Replyan_AI_OpenRouter {
 		return wp_remote_post(
 			Replyan_AI_Endpoints::OPENROUTER_CHAT_COMPLETIONS->value,
 			array(
-				'timeout' => 30,
+				'timeout' => isset( $settings['timeout'] ) ? absint( $settings['timeout'] ) : 60,
 				'headers' => array(
 					'Authorization' => 'Bearer ' . $settings['openrouter_api_key'],
 					'Content-Type'  => 'application/json',
