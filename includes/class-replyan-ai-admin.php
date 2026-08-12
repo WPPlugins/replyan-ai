@@ -475,6 +475,7 @@ final class Replyan_AI_Admin {
 		}
 
 		$messages = Replyan_AI_DB::get_messages( $session_id );
+		Replyan_AI_DB::reset_unread( $session_id, 'admin' );
 
 		return rest_ensure_response( array(
 			'success' => true,

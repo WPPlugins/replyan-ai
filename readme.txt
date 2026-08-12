@@ -2,9 +2,9 @@
 Contributors: aninostephen
 +Tags: ai, chatbot, openai, claude, gemini, openrouter
 Requires at least: 6.0
-Tested up to: 7.0.2
+Tested up to: 7.0.3
 Requires PHP: 7.4
-Stable tag: 1.0.7
+Stable tag: 1.0.8
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -194,6 +194,12 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+
+= 1.0.8 (August 9, 2026) =
+* Feature: Added notification sounds for new messages and replies.
+* fix: General settings fix the save form.
+* fix: build config fix.
+* fix: notification indicator in messages.
 
 = 1.0.7 (August 6, 2026) =
 * Feature: Added AI Knowledge Base & Context Awareness (RAG) with semantic chunking and vector search.

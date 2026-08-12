@@ -53,6 +53,9 @@ final class Replyan_AI_Frontend {
 				'placeholder'    => $settings['placeholder'],
 				'primaryColor'   => $settings['primary_color'],
 				'autoOpen'       => '1' === $settings['auto_open'],
+				'enableUserSound' => '1' === $settings['enable_user_sound'],
+				'userSoundFile'  => $settings['user_sound_file'],
+				'pluginUrl'      => REPLYAN_AI_URL,
 				'i18n'           => array(
 					'open'       => __( 'Open chat', 'replyan-ai' ),
 					'close'      => __( 'Close chat', 'replyan-ai' ),

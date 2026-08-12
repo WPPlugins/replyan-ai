@@ -45,6 +45,10 @@ final class Replyan_AI_Settings {
 			'knowledge_sources'  => array( 'post', 'page' ),
 			'index_permalinks'   => '1',
 			'cpt_fields_config'  => array(),
+			'enable_admin_sound' => '0',
+			'admin_sound_file'   => '',
+			'enable_user_sound'  => '0',
+			'user_sound_file'    => '',
 		);
 	}
 
@@ -135,6 +139,12 @@ final class Replyan_AI_Settings {
 		$output['embedding_model']   = sanitize_text_field( $input['embedding_model'] ?? $defaults['embedding_model'] );
 		$output['similarity_threshold'] = (float) min( 0.99, max( 0.1, (float) ( $input['similarity_threshold'] ?? $defaults['similarity_threshold'] ) ) );
 		$output['settings_version'] = '2';
+
+		// Sound notification settings.
+		$output['enable_admin_sound'] = empty( $input['enable_admin_sound'] ) ? '0' : '1';
+		$output['admin_sound_file']   = sanitize_file_name( $input['admin_sound_file'] ?? '' );
+		$output['enable_user_sound']  = empty( $input['enable_user_sound'] ) ? '0' : '1';
+		$output['user_sound_file']    = sanitize_file_name( $input['user_sound_file'] ?? '' );
 
 		$new_api_key    = sanitize_text_field( $input['api_key'] ?? '' );
 		$delete_api_key = ( '1' === ( $input['api_key_delete'] ?? '0' ) );

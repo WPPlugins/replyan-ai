@@ -76,7 +76,7 @@ final class Replyan_AI_Notes {
 			array(
 				'session_id' => $session_id,
 				'author'     => $author,
-				'note_text'  => $text,
+				'text'       => $text,
 				'created_at' => $created_at,
 			)
 		);
