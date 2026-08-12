@@ -4,7 +4,7 @@ Contributors: aninostephen
 Requires at least: 6.0
 Tested up to: 7.0.3
 Requires PHP: 7.4
-Stable tag: 1.0.8
+Stable tag: 1.0.9
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -19,6 +19,8 @@ Stop worrying about replying to every customer manually. Whether you're sleeping
 Unlike traditional chatbot plugins that rely on predefined replies, Replyan AI understands natural language, remembers conversation context, and can learn from your own website content using AI-powered Knowledge Base (RAG). This allows your AI agents to answer questions based on your WordPress website instead of generic AI knowledge.
 
 Create multiple AI agents for Customer Support, Sales, Product Recommendations, Appointment Booking, HR, Billing, Technical Support, FAQs, Receptionists, and any business workflow without writing a single line of code.
+
+Plus, you can seamlessly transition to human support and take over any conversation instantly using the built-in Live Chat (Real-Time Chat Interface) directly inside the plugin.
 
 Simply connect your own OpenAI, Claude, Gemini, or OpenRouter API key, choose your preferred AI model, and stay in complete control of your AI provider, API usage, and costs.
 
@@ -41,6 +43,7 @@ Connect your own OpenAI, Claude, Gemini, or OpenRouter API keys. You're never lo
 
 * 🤖 Multiple AI Providers (OpenAI, Claude, Gemini, OpenRouter)
 * 🧠 Multiple AI Agents with Unique Personalities
+* 💬 Live Chat module.
 * 💬 Floating AI Chat Widget
 * 🎨 Fully Customizable Chat Widget
 * 🧠 Context-Aware Conversations
@@ -195,8 +198,11 @@ https://openrouter.ai/privacy
 
 == Changelog ==
 
-= 1.0.8 (August 9, 2026) =
+= 1.0.9 (August 12, 2026) =
+* Feature: Added users able to send images in the chat both admin and users.
 * Feature: Added notification sounds for new messages and replies.
+
+= 1.0.8 (August 9, 2026) =
 * fix: General settings fix the save form.
 * fix: build config fix.
 * fix: notification indicator in messages.

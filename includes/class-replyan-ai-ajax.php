@@ -34,6 +34,16 @@ final class Replyan_AI_Ajax {
 				'permission_callback' => '__return_true',
 			)
 		);
+
+		register_rest_route(
+			'replyan/v1',
+			'/upload',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'handle_upload_request' ),
+				'permission_callback' => '__return_true',
+			)
+		);
 	}
 
 	public function handle_chat_request( WP_REST_Request $request ) {
@@ -306,6 +316,37 @@ final class Replyan_AI_Ajax {
 		return rest_ensure_response( array(
 			'success' => true,
 			'data'    => array( 'messages' => $messages, 'is_manual' => $is_manual )
+		) );
+	}
+
+	public function handle_upload_request( WP_REST_Request $request ) {
+		$nonce = $request->get_param( 'nonce' );
+		if ( ! wp_verify_nonce( $nonce, Replyan_AI_Settings::NONCE_ACTION ) ) {
+			return new WP_Error( 'rest_forbidden', __( 'Invalid nonce.', 'replyan-ai' ), array( 'status' => 403 ) );
+		}
+
+		$session_id = sanitize_text_field( $request->get_param( 'session_id' ) );
+		if ( ! $this->verify_session_ownership( $session_id, false ) ) {
+			return new WP_Error( 'rest_forbidden', __( 'Unauthorized session.', 'replyan-ai' ), array( 'status' => 403 ) );
+		}
+
+		if ( empty( $_FILES['image'] ) ) {
+			return new WP_Error( 'no_file', __( 'No file uploaded.', 'replyan-ai' ), array( 'status' => 400 ) );
+		}
+
+		$upload_url = Replyan_AI_Upload::handle_image_upload( $_FILES['image'] );
+
+		if ( is_wp_error( $upload_url ) ) {
+			return new WP_Error(
+				$upload_url->get_error_code(),
+				$upload_url->get_error_message(),
+				array( 'status' => 400 )
+			);
+		}
+
+		return rest_ensure_response( array(
+			'success' => true,
+			'data'    => array( 'url' => $upload_url )
 		) );
 	}
 

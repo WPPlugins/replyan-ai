@@ -37,6 +37,10 @@ class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 		add_action( 'wp_ajax_replyan_ai_export_form_submissions', array( $this, 'export_form_submissions' ) );
 		add_action( 'wp_ajax_replyan_ai_edit_form_submission', array( $this, 'edit_form_submission' ) );
 
+		// Session-scoped submissions (Leads tab)
+		add_action( 'wp_ajax_replyan_ai_get_session_submission', array( $this, 'get_session_submission' ) );
+		add_action( 'wp_ajax_replyan_ai_save_session_submission', array( $this, 'save_session_submission' ) );
+
 		// Agent Forms Mapping
 		add_action( 'wp_ajax_replyan_ai_get_agent_forms', array( $this, 'get_agent_forms' ) );
 		add_action( 'wp_ajax_replyan_ai_save_agent_forms', array( $this, 'save_agent_forms' ) );
@@ -790,6 +794,98 @@ class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 		$vars[] = 'replyan_ai_form';
 		$vars[] = 'replyan_ai_session';
 		return $vars;
+	}
+
+	/**
+	 * Get a form submission for a specific session.
+	 */
+	public function get_session_submission(): void {
+		check_ajax_referer( 'replyan_ai_admin_messages', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$form_id    = isset( $_POST['form_id'] ) ? intval( $_POST['form_id'] ) : 0;
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$session_id = isset( $_POST['session_id'] ) ? sanitize_text_field( wp_unslash( $_POST['session_id'] ) ) : '';
+
+		if ( ! $form_id || empty( $session_id ) ) {
+			wp_send_json_error( array( 'message' => 'Missing parameters.' ) );
+		}
+
+		global $wpdb;
+		$table = $wpdb->prefix . 'replyan_form_submissions';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+		$row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT * FROM {$table} WHERE form_id = %d AND session_id = %s ORDER BY created_at DESC LIMIT 1", $form_id, $session_id ),
+			ARRAY_A
+		);
+
+		if ( $row ) {
+			$row['values'] = json_decode( $row['values'], true );
+		}
+
+		wp_send_json_success( array( 'submission' => $row ) );
+	}
+
+	/**
+	 * Save/update a form submission for a specific session.
+	 */
+	public function save_session_submission(): void {
+		check_ajax_referer( 'replyan_ai_admin_messages', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$form_id    = isset( $_POST['form_id'] ) ? intval( $_POST['form_id'] ) : 0;
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$session_id = isset( $_POST['session_id'] ) ? sanitize_text_field( wp_unslash( $_POST['session_id'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$values     = isset( $_POST['values'] ) ? wp_unslash( $_POST['values'] ) : '{}';
+
+		if ( ! $form_id || empty( $session_id ) ) {
+			wp_send_json_error( array( 'message' => 'Missing parameters.' ) );
+		}
+
+		global $wpdb;
+		$table = $wpdb->prefix . 'replyan_form_submissions';
+
+		// Check if a submission already exists for this form + session
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+		$existing = $wpdb->get_var(
+			$wpdb->prepare( "SELECT id FROM {$table} WHERE form_id = %d AND session_id = %s ORDER BY created_at DESC LIMIT 1", $form_id, $session_id )
+		);
+
+		if ( $existing ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->update(
+				$table,
+				array(
+					'values'     => $values,
+					'updated_at' => current_time( 'mysql' ),
+				),
+				array( 'id' => $existing )
+			);
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->insert( $table, array(
+				'form_id'    => $form_id,
+				'session_id' => $session_id,
+				'user_id'    => get_current_user_id() ?: null,
+				'values'     => $values,
+				'source'     => 'admin',
+				'status'     => 'new',
+				'created_at' => current_time( 'mysql' ),
+				'updated_at' => current_time( 'mysql' ),
+			) );
+		}
+
+		wp_send_json_success( array( 'message' => 'Submission saved.' ) );
 	}
 
 	public function render_standalone_form(): void {

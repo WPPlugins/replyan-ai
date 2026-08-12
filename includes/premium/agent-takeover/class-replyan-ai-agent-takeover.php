@@ -13,6 +13,7 @@ final class Replyan_AI_Agent_Takeover {
 	public function register_hooks(): void {
 		add_action( 'wp_ajax_replyan_ai_toggle_manual_mode', array( $this, 'toggle_manual_mode' ) );
 		add_action( 'wp_ajax_replyan_ai_admin_send_message', array( $this, 'admin_send_message' ) );
+		add_action( 'wp_ajax_replyan_ai_admin_upload_image', array( $this, 'admin_upload_image' ) );
 		add_filter( 'replyan_ai_intercept_message', array( $this, 'intercept_message' ), 10, 2 );
 	}
 
@@ -79,5 +80,25 @@ final class Replyan_AI_Agent_Takeover {
 		Replyan_AI_DB::increment_unread( $session_id, 'user' );
 
 		wp_send_json_success();
+	}
+
+	public function admin_upload_image(): void {
+		check_ajax_referer( 'replyan_ai_admin_messages', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Unauthorized' ) );
+		}
+
+		if ( empty( $_FILES['image'] ) ) {
+			wp_send_json_error( array( 'message' => 'No file uploaded' ) );
+		}
+
+		$upload_url = Replyan_AI_Upload::handle_image_upload( $_FILES['image'] );
+
+		if ( is_wp_error( $upload_url ) ) {
+			wp_send_json_error( array( 'message' => $upload_url->get_error_message() ) );
+		}
+
+		wp_send_json_success( array( 'url' => $upload_url ) );
 	}
 }

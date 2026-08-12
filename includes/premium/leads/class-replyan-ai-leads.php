@@ -134,6 +134,7 @@ final class Replyan_AI_Leads {
 			}
 		}
 
+		$saved = false;
 		if ( $exists ) {
 			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$updated = $wpdb->update(
@@ -144,7 +145,7 @@ final class Replyan_AI_Leads {
 				array( '%s' )
 			);
 			// phpcs:enable
-			return $updated !== false;
+			$saved = $updated !== false;
 		} else {
 			$lead_data['created_at'] = current_time( 'mysql' );
 			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -154,8 +155,28 @@ final class Replyan_AI_Leads {
 				array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
 			);
 			// phpcs:enable
-			return $inserted !== false;
+			$saved = $inserted !== false;
 		}
+
+		if ( $saved ) {
+			// Synchronize to the sessions table so the guest name changes persist
+			$sessions_table = $wpdb->prefix . 'replyan_ai_sessions';
+			$session_name   = trim( $lead_data['first_name'] . ' ' . $lead_data['last_name'] );
+			$session_email  = $lead_data['email'];
+
+			$wpdb->update(
+				$sessions_table,
+				array(
+					'user_name'  => $session_name,
+					'user_email' => $session_email,
+				),
+				array( 'session_id' => $session_id ),
+				array( '%s', '%s' ),
+				array( '%s' )
+			);
+		}
+
+		return $saved;
 	}
 
 	public function get_lead(): void {

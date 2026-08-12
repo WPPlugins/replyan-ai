@@ -68,8 +68,8 @@ final class Replyan_AI_Admin {
 
 		$this->pages[] = add_submenu_page(
 			Replyan_AI_Settings::SETTINGS_PAGE,
-			__( 'Messages', 'replyan-ai' ),
-			__( 'Messages', 'replyan-ai' ),
+			__( 'Live Chat', 'replyan-ai' ),
+			__( 'Live Chat', 'replyan-ai' ),
 			'manage_options',
 			'replyan-ai-messages',
 			array( $this, 'render_page' )
