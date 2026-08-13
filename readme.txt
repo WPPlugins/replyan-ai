@@ -4,7 +4,7 @@ Contributors: aninostephen
 Requires at least: 6.0
 Tested up to: 7.0.3
 Requires PHP: 7.4
-Stable tag: 1.0.9
+Stable tag: 1.0.10
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -197,6 +197,9 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+
+= 1.0.10 (August 13, 2026) =
+* Fix: added hash in build output for caching purpose
 
 = 1.0.9 (August 12, 2026) =
 * Feature: Added users able to send images in the chat both admin and users.
