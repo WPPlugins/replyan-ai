@@ -14,16 +14,22 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 function replyan_ai_premium_load_modules() {
 
+	// Agent Takeover is available for all plans (Free & Pro)
+	$agent_takeover_path = REPLYAN_AI_DIR . 'includes/premium/agent-takeover/class-replyan-ai-agent-takeover.php';
+	if ( file_exists( $agent_takeover_path ) ) {
+		require_once $agent_takeover_path;
+	}
+
 	if ( ! Replyan_AI_License::isPro() ) {
 		return;
 	}
 
 	$replyan_premium_modules = array(
-		'agent-takeover'        => 'class-replyan-ai-agent-takeover.php',
 		'notes'                 => 'class-replyan-ai-notes.php',
 		'leads'                 => 'class-replyan-ai-leads.php',
 		'forms'                 => 'class-replyan-ai-forms.php',
 		'conversation-insights' => 'class-replyan-conversation-insights.php',
+		'meta'                  => 'class-replyan-ai-meta.php',
 	);
 
 	foreach ( $replyan_premium_modules as $folder => $file ) {
@@ -82,6 +88,10 @@ function replyan_ai_premium_register_hooks(): void {
 
 	if ( class_exists( 'Replyan_Conversation_Analyzer' ) ) {
 		( new Replyan_Conversation_Analyzer() )->register_hooks();
+	}
+
+	if ( class_exists( 'Replyan_AI_Meta' ) ) {
+		( new Replyan_AI_Meta() )->register_hooks();
 	}
 }
 

@@ -23,21 +23,7 @@ final class Replyan_AI_Frontend {
 			return;
 		}
 
-		wp_enqueue_style(
-			'replyan-ai-frontend',
-			REPLYAN_AI_URL . 'dist/frontend.css',
-			array(),
-			REPLYAN_AI_VERSION
-		);
-
-		wp_enqueue_script(
-			'replyan-ai-frontend',
-			REPLYAN_AI_URL . 'dist/frontend.js',
-			array(),
-			REPLYAN_AI_VERSION,
-			true
-		);
-		wp_script_add_data( 'replyan-ai-frontend', 'type', 'module' );
+		Replyan_AI_Assets::enqueue( 'replyan-ai-frontend', 'src/frontend/main.jsx' );
 
 		wp_localize_script(
 			'replyan-ai-frontend',

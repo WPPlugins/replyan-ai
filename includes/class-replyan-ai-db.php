@@ -69,6 +69,9 @@ final class Replyan_AI_DB {
 			temperature FLOAT NOT NULL DEFAULT 0.8,
 			max_tokens INT(11) NOT NULL DEFAULT 1000,
 			include_woocommerce TINYINT(1) DEFAULT 0,
+			facebook_page_id VARCHAR(100) DEFAULT NULL,
+			facebook_page_name VARCHAR(255) DEFAULT NULL,
+			facebook_page_token TEXT DEFAULT NULL,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			PRIMARY KEY  (id)
 		) {$charset_collate};";
@@ -79,6 +82,25 @@ final class Replyan_AI_DB {
 		dbDelta( $sql_sessions );
 		dbDelta( $sql_messages );
 		dbDelta( $sql_agents );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$fb_page_id_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'facebook_page_id'" );
+		if ( ! $fb_page_id_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN facebook_page_id VARCHAR(100) DEFAULT NULL AFTER include_woocommerce" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$fb_page_name_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'facebook_page_name'" );
+		if ( ! $fb_page_name_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN facebook_page_name VARCHAR(255) DEFAULT NULL AFTER facebook_page_id" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$fb_page_token_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'facebook_page_token'" );
+		if ( ! $fb_page_token_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN facebook_page_token TEXT DEFAULT NULL AFTER facebook_page_name" );
+		}
 
 		// Extra safety check in case dbDelta skipped the column.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
@@ -396,8 +418,11 @@ final class Replyan_AI_DB {
 			'temperature' => (float) ( $data['temperature'] ?? 0.8 ),
 			'max_tokens'  => absint( $data['max_tokens'] ?? 1000 ),
 			'include_woocommerce' => isset( $data['include_woocommerce'] ) ? (int) $data['include_woocommerce'] : 0,
+			'facebook_page_id'    => sanitize_text_field( $data['facebook_page_id'] ?? '' ),
+			'facebook_page_name'  => sanitize_text_field( $data['facebook_page_name'] ?? '' ),
+			'facebook_page_token' => sanitize_text_field( $data['facebook_page_token'] ?? '' ),
 		);
-		$format = array( '%s', '%s', '%s', '%s', '%s', '%f', '%d', '%d' );
+		$format = array( '%s', '%s', '%s', '%s', '%s', '%f', '%d', '%d', '%s', '%s', '%s' );
 
 		if ( ! empty( $data['id'] ) ) {
 			// Update existing agent

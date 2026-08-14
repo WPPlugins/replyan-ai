@@ -151,21 +151,7 @@ final class Replyan_AI_Admin {
 			return;
 		}
 
-		wp_enqueue_style(
-			'replyan-ai-admin',
-			REPLYAN_AI_URL . 'dist/admin.css',
-			array(),
-			REPLYAN_AI_VERSION
-		);
-
-		wp_enqueue_script(
-			'replyan-ai-admin',
-			REPLYAN_AI_URL . 'dist/admin.js',
-			array(),
-			REPLYAN_AI_VERSION,
-			true
-		);
-		wp_script_add_data( 'replyan-ai-admin', 'type', 'module' );
+		Replyan_AI_Assets::enqueue( 'replyan-ai-admin', 'src/admin/main.jsx' );
 
 		$active_tab = 'dashboard';
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -360,6 +346,30 @@ final class Replyan_AI_Admin {
 			array(
 				'methods'             => 'POST',
 				'callback'            => array( $this, 'rest_license_deactivate' ),
+				'permission_callback' => function() {
+					return current_user_can( 'manage_options' );
+				},
+			)
+		);
+
+		register_rest_route(
+			'replyan/v1/admin',
+			'/content-types',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( $this, 'rest_get_content_types' ),
+				'permission_callback' => function() {
+					return current_user_can( 'manage_options' );
+				},
+			)
+		);
+
+		register_rest_route(
+			'replyan/v1/admin',
+			'/content-items',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( $this, 'rest_get_content_items' ),
 				'permission_callback' => function() {
 					return current_user_can( 'manage_options' );
 				},
@@ -699,6 +709,79 @@ final class Replyan_AI_Admin {
 		
 		wp_send_json_success( array(
 			'reply' => $reply,
+		) );
+	}
+
+	public function rest_get_content_types( WP_REST_Request $request ) {
+		$categories = array();
+		$post_types = get_post_types( array( 'public' => true ), 'objects' );
+
+		// Exclude attachment
+		if ( isset( $post_types['attachment'] ) ) {
+			unset( $post_types['attachment'] );
+		}
+
+		foreach ( $post_types as $post_type ) {
+			$categories[] = array(
+				'id'    => $post_type->name,
+				'label' => $post_type->labels->name,
+			);
+		}
+
+		return rest_ensure_response( array(
+			'success' => true,
+			'data'    => $categories,
+		) );
+	}
+
+	public function rest_get_content_items( WP_REST_Request $request ) {
+		$type   = sanitize_text_field( wp_unslash( $request->get_param( 'type' ) ?? '' ) );
+		$search = sanitize_text_field( wp_unslash( $request->get_param( 'search' ) ?? '' ) );
+		$page   = max( 1, intval( $request->get_param( 'page' ) ?? 1 ) );
+		$limit  = 20;
+
+		if ( empty( $type ) ) {
+			return rest_ensure_response( new WP_Error( 'missing_type', 'Post type is required', array( 'status' => 400 ) ) );
+		}
+
+		$post_type_obj = get_post_type_object( $type );
+		if ( ! $post_type_obj || ! $post_type_obj->public ) {
+			return rest_ensure_response( new WP_Error( 'invalid_type', 'Invalid post type', array( 'status' => 400 ) ) );
+		}
+
+		$args = array(
+			'post_type'      => $type,
+			'posts_per_page' => $limit,
+			'paged'          => $page,
+			'post_status'    => array( 'publish', 'draft', 'pending', 'private' ),
+		);
+
+		if ( ! empty( $search ) ) {
+			$args['s'] = $search;
+		}
+
+		$query = new WP_Query( $args );
+		$items = $query->posts;
+
+		$formatted_items = array();
+		foreach ( $items as $item ) {
+			$status = $item->post_status === 'publish' ? 'Published' : ucfirst( $item->post_status );
+			$formatted_items[] = array(
+				'id'       => (string) $item->ID,
+				'label'    => $item->post_title ? $item->post_title : __( '(No Title)', 'replyan-ai' ),
+				'url'      => get_permalink( $item->ID ),
+				'postType' => $post_type_obj->labels->name,
+				'status'   => $status,
+			);
+		}
+
+		return rest_ensure_response( array(
+			'success' => true,
+			'data'    => array(
+				'items'       => $formatted_items,
+				'has_more'    => $query->max_num_pages > $page,
+				'total_items' => $query->found_posts,
+			),
 		) );
 	}
 }

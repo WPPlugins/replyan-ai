@@ -4,7 +4,7 @@ Contributors: aninostephen
 Requires at least: 6.0
 Tested up to: 7.0.3
 Requires PHP: 7.4
-Stable tag: 1.0.10
+Stable tag: 1.1.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -197,6 +197,10 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+
+= 1.1.0 (August 14, 2026) =
+* Agent takeover is on free tier.
+* Feature: on live chat added feature Content Navigator.
 
 = 1.0.10 (August 13, 2026) =
 * Fix: added hash in build output for caching purpose
