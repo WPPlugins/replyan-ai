@@ -4,7 +4,7 @@ Contributors: aninostephen
 Requires at least: 6.0
 Tested up to: 7.0.3
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 1.1.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -197,6 +197,10 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+
+= 1.1.2 (August 22, 2026) =
+* fix: Agent update issue is database migration version check
+* Enhance: AI agent intent enhancement.
 
 = 1.1.1 (August 15, 2026) =
 * Fix: General settings don't save when other tabs have no value.

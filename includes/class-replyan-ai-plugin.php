@@ -110,7 +110,8 @@ final class Replyan_AI_Plugin {
 	}
 
 	public function maybe_create_tables(): void {
-		if ( get_option( 'replyan_ai_db_version', '' ) !== '1.6' ) {
+		$target_db_version = defined( 'REPLYAN_AI_DB_VERSION' ) ? REPLYAN_AI_DB_VERSION : '1.7';
+		if ( get_option( 'replyan_ai_db_version', '' ) !== $target_db_version ) {
 			Replyan_AI_DB::create_tables();
 			
 			if ( class_exists( 'Replyan_AI_Context_Awareness_DB' ) ) {
@@ -128,7 +129,7 @@ final class Replyan_AI_Plugin {
 			add_option( 'replyan_ai_license_checked_at', 0 );
 			add_option( 'replyan_ai_license_expires_at', 0 );
 			
-			update_option( 'replyan_ai_db_version', '1.6', false );
+			update_option( 'replyan_ai_db_version', $target_db_version, false );
 		}
 	}
 
