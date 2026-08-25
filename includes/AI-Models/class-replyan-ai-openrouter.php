@@ -44,7 +44,7 @@ final class Replyan_AI_OpenRouter {
 		);
 
 		return wp_remote_post(
-			Replyan_AI_Endpoints::OPENROUTER_CHAT_COMPLETIONS->value,
+			Replyan_AI_Endpoints::OPENROUTER_CHAT_COMPLETIONS,
 			array(
 				'timeout' => isset( $settings['timeout'] ) ? absint( $settings['timeout'] ) : 60,
 				'headers' => array(

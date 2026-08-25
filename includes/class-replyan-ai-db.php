@@ -433,7 +433,13 @@ final class Replyan_AI_DB {
 				$format,
 				array( '%d' )
 			);
-			return $updated !== false ? (int) $data['id'] : false;
+
+			if ( $updated !== false ) {
+				self::sync_meta_integration( $agent_data );
+				return (int) $data['id'];
+			}
+
+			return false;
 		}
 
 		// Insert new agent
@@ -447,10 +453,47 @@ final class Replyan_AI_DB {
 		);
 
 		if ( $inserted ) {
+			self::sync_meta_integration( $agent_data );
 			return $wpdb->insert_id;
 		}
 
 		return false;
+	}
+
+	/**
+	 * Sync Facebook / Meta Integration details with the SaaS backend.
+	 *
+	 * @param array $agent_data Agent details including facebook_page_id and facebook_page_token.
+	 * @return void
+	 */
+	public static function sync_meta_integration( array $agent_data ): void {
+		if ( empty( $agent_data['facebook_page_id'] ) || empty( $agent_data['facebook_page_token'] ) ) {
+			return;
+		}
+
+		$endpoint = defined( 'REPLYAN_AI_SAAS_URL' ) ? rtrim( REPLYAN_AI_SAAS_URL, '/' ) . '/api/integrations/meta/messenger/connect' : 'http://localhost:3000/api/integrations/meta/messenger/connect';
+
+		$saas_data = [
+			'page_id'    => $agent_data['facebook_page_id'],
+			'page_token' => $agent_data['facebook_page_token'],
+			'site_url'   => site_url(),
+		];
+
+		Replyan_AI_Logs::log( 'saas data: ' . json_encode( $saas_data ) );
+		$response = wp_remote_post(
+			$endpoint,
+			array(
+				'headers' => array(
+					'Content-Type' => 'application/json',
+				),
+				'body'    => wp_json_encode( $saas_data ),
+				'timeout' => 15,
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			Replyan_AI_Logs::log( 'Meta integration sync failed: ' . $response->get_error_message() );
+		}
 	}
 
 	/**

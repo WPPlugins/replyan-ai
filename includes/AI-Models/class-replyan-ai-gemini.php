@@ -83,7 +83,7 @@ final class Replyan_AI_Gemini {
 
 		$url = sprintf(
 			'%s/models/%s:generateContent?key=%s',
-			Replyan_AI_Endpoints::GEMINI_BASE->value,
+			Replyan_AI_Endpoints::GEMINI_BASE,
 			rawurlencode( $model ),
 			rawurlencode( $api_key )
 		);

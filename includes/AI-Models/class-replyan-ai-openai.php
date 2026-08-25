@@ -53,7 +53,7 @@ final class Replyan_AI_OpenAI {
 		}
 
 		return wp_remote_post(
-			Replyan_AI_Endpoints::OPENAI_CHAT_COMPLETIONS->value,
+			Replyan_AI_Endpoints::OPENAI_CHAT_COMPLETIONS,
 			array(
 				'timeout' => isset( $settings['timeout'] ) ? absint( $settings['timeout'] ) : 60,
 				'headers' => array(

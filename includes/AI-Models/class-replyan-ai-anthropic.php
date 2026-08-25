@@ -71,7 +71,7 @@ final class Replyan_AI_Anthropic {
 		$api_key = ! empty( $settings['anthropic_api_key'] ) ? $settings['anthropic_api_key'] : $settings['api_key'];
 
 		return wp_remote_post(
-			Replyan_AI_Endpoints::ANTHROPIC_MESSAGES->value,
+			Replyan_AI_Endpoints::ANTHROPIC_MESSAGES,
 			array(
 				'timeout' => isset( $settings['timeout'] ) ? absint( $settings['timeout'] ) : 60,
 				'headers' => array(
