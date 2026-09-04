@@ -4,7 +4,7 @@ Contributors: aninostephen
 Requires at least: 6.0
 Tested up to: 7.0.3
 Requires PHP: 7.4
-Stable tag: 1.1.4
+Stable tag: 1.1.5
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -197,6 +197,9 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+
+= 1.1.5 (September 4, 2026) =
+* Fix: Frontend chat widget fix the style become background transparent.
 
 = 1.1.4 (September 4, 2026) =
 * Fix: Isolated frontend chat widget styles to prevent conflicts with WordPress themes, fixing distorted action buttons, hidden icons, and textarea layout.
