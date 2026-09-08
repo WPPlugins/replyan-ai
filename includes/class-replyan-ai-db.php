@@ -72,6 +72,13 @@ final class Replyan_AI_DB {
 			facebook_page_id VARCHAR(100) DEFAULT NULL,
 			facebook_page_name VARCHAR(255) DEFAULT NULL,
 			facebook_page_token TEXT DEFAULT NULL,
+			avatar TEXT DEFAULT NULL,
+			theme_color VARCHAR(50) NOT NULL DEFAULT '#4f46e5',
+			social_links LONGTEXT DEFAULT NULL,
+			chat_title VARCHAR(255) DEFAULT 'AI Assistant',
+			welcome_message TEXT DEFAULT NULL,
+			placeholder VARCHAR(255) DEFAULT 'Type your question...',
+			hero_bg_image TEXT DEFAULT NULL,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			PRIMARY KEY  (id)
 		) {$charset_collate};";
@@ -100,6 +107,48 @@ final class Replyan_AI_DB {
 		if ( ! $fb_page_token_row ) {
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN facebook_page_token TEXT DEFAULT NULL AFTER facebook_page_name" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$avatar_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'avatar'" );
+		if ( ! $avatar_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN avatar TEXT DEFAULT NULL AFTER facebook_page_token" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$theme_color_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'theme_color'" );
+		if ( ! $theme_color_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN theme_color VARCHAR(50) NOT NULL DEFAULT '#4f46e5' AFTER avatar" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$social_links_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'social_links'" );
+		if ( ! $social_links_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN social_links LONGTEXT DEFAULT NULL AFTER theme_color" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$chat_title_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'chat_title'" );
+		if ( ! $chat_title_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN chat_title VARCHAR(255) DEFAULT 'AI Assistant' AFTER social_links" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$welcome_msg_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'welcome_message'" );
+		if ( ! $welcome_msg_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN welcome_message TEXT DEFAULT NULL AFTER chat_title" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$placeholder_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'placeholder'" );
+		if ( ! $placeholder_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN placeholder VARCHAR(255) DEFAULT 'Type your question...' AFTER welcome_message" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$hero_bg_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'hero_bg_image'" );
+		if ( ! $hero_bg_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN hero_bg_image TEXT DEFAULT NULL AFTER placeholder" );
 		}
 
 		// Extra safety check in case dbDelta skipped the column.
@@ -254,18 +303,29 @@ final class Replyan_AI_DB {
 	 * @param int    $page          Page number (1-based).
 	 * @param int    $per_page      Items per page.
 	 * @param string $source_filter Optional source filter ('all', 'default', 'pages').
+	 * @param string $agent_filter  Optional agent filter ('all' or agent ID).
 	 * @return array{sessions: array, total: int}
 	 */
-	public static function get_sessions( int $page = 1, int $per_page = 30, string $source_filter = 'all' ): array {
+	public static function get_sessions( int $page = 1, int $per_page = 30, string $source_filter = 'all', string $agent_filter = 'all' ): array {
 		global $wpdb;
 
 		$table  = $wpdb->prefix . 'replyan_ai_sessions';
 		$offset = ( $page - 1 ) * $per_page;
 
-		$where_clause = '';
-		if ( 'all' !== $source_filter ) {
+		$where = array();
+		if ( 'all' !== $source_filter && '' !== $source_filter ) {
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$where_clause = $wpdb->prepare( 'WHERE source = %s', $source_filter );
+			$where[] = $wpdb->prepare( 'source = %s', $source_filter );
+		}
+
+		if ( 'all' !== $agent_filter && '' !== $agent_filter ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$where[] = $wpdb->prepare( 'agent_id = %d', absint( $agent_filter ) );
+		}
+
+		$where_clause = '';
+		if ( ! empty( $where ) ) {
+			$where_clause = 'WHERE ' . implode( ' AND ', $where );
 		}
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
@@ -281,8 +341,18 @@ final class Replyan_AI_DB {
 			ARRAY_A
 		);
 
-		// Attach last message preview to each session.
-		$msg_table = $wpdb->prefix . 'replyan_ai_messages';
+		// Attach last message preview and agent name to each session.
+		$msg_table   = $wpdb->prefix . 'replyan_ai_messages';
+		$agent_table = $wpdb->prefix . 'replyan_ai_agents';
+		$agents_map  = array();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$all_agents  = $wpdb->get_results( "SELECT id, agent_name FROM {$agent_table}", ARRAY_A );
+		if ( ! empty( $all_agents ) ) {
+			foreach ( $all_agents as $a ) {
+				$agents_map[ (int) $a['id'] ] = $a['agent_name'];
+			}
+		}
+
 		foreach ( $sessions as &$session ) {
 			$last_msg = $wpdb->get_var(
 				$wpdb->prepare(
@@ -292,6 +362,8 @@ final class Replyan_AI_DB {
 				)
 			);
 			$session['last_message'] = $last_msg ? wp_trim_words( $last_msg, 12, '...' ) : '';
+			$agent_id                = isset( $session['agent_id'] ) ? (int) $session['agent_id'] : 0;
+			$session['agent_name']   = isset( $agents_map[ $agent_id ] ) ? $agents_map[ $agent_id ] : '';
 		}
 
 		return array(
@@ -409,6 +481,21 @@ final class Replyan_AI_DB {
 		global $wpdb;
 		$table = $wpdb->prefix . 'replyan_ai_agents';
 
+		$social_links = null;
+		if ( ! empty( $data['social_links'] ) ) {
+			$raw_links = is_string( $data['social_links'] ) ? json_decode( $data['social_links'], true ) : $data['social_links'];
+			if ( is_array( $raw_links ) ) {
+				$sanitized_links = array(
+					'facebook'  => ! empty( $raw_links['facebook'] ) ? esc_url_raw( (string) $raw_links['facebook'] ) : '',
+					'instagram' => ! empty( $raw_links['instagram'] ) ? esc_url_raw( (string) $raw_links['instagram'] ) : '',
+					'telegram'  => ! empty( $raw_links['telegram'] ) ? esc_url_raw( (string) $raw_links['telegram'] ) : '',
+					'twitter'   => ! empty( $raw_links['twitter'] ) ? esc_url_raw( (string) $raw_links['twitter'] ) : '',
+					'linkedin'  => ! empty( $raw_links['linkedin'] ) ? esc_url_raw( (string) $raw_links['linkedin'] ) : '',
+				);
+				$social_links = wp_json_encode( $sanitized_links );
+			}
+		}
+
 		$agent_data = array(
 			'agent_name'  => sanitize_text_field( $data['agent_name'] ?? '' ),
 			'description' => sanitize_textarea_field( $data['description'] ?? '' ),
@@ -421,8 +508,15 @@ final class Replyan_AI_DB {
 			'facebook_page_id'    => sanitize_text_field( $data['facebook_page_id'] ?? '' ),
 			'facebook_page_name'  => sanitize_text_field( $data['facebook_page_name'] ?? '' ),
 			'facebook_page_token' => sanitize_text_field( $data['facebook_page_token'] ?? '' ),
+			'avatar'              => sanitize_text_field( $data['avatar'] ?? '' ),
+			'theme_color'         => sanitize_hex_color( $data['theme_color'] ?? '#4f46e5' ) ?: '#4f46e5',
+			'social_links'        => $social_links,
+			'chat_title'          => sanitize_text_field( $data['chat_title'] ?? 'AI Assistant' ),
+			'welcome_message'     => sanitize_textarea_field( $data['welcome_message'] ?? '' ),
+			'placeholder'         => sanitize_text_field( $data['placeholder'] ?? 'Type your question...' ),
+			'hero_bg_image'       => esc_url_raw( $data['hero_bg_image'] ?? '' ),
 		);
-		$format = array( '%s', '%s', '%s', '%s', '%s', '%f', '%d', '%d', '%s', '%s', '%s' );
+		$format = array( '%s', '%s', '%s', '%s', '%s', '%f', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' );
 
 		if ( ! empty( $data['id'] ) ) {
 			// Update existing agent

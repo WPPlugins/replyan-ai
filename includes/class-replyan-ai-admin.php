@@ -25,6 +25,7 @@ final class Replyan_AI_Admin {
 		add_action( 'wp_ajax_replyan_ai_delete_agent', array( $this, 'delete_agent' ) );
 		add_action( 'wp_ajax_replyan_ai_make_default', array( $this, 'make_default_agent' ) );
 		add_action( 'wp_ajax_replyan_ai_test_agent', array( $this, 'test_agent' ) );
+		add_action( 'wp_ajax_replyan_ai_upload_agent_avatar', array( $this, 'upload_agent_avatar' ) );
 		add_action( 'admin_footer', array( $this, 'tutorial_menu_target_blank' ) );
 	}
 
@@ -208,6 +209,12 @@ final class Replyan_AI_Admin {
 				'has_context_awareness' => class_exists( 'Replyan_AI_Context_Awareness' ),
 				'has_woocommerce'      => class_exists( 'WooCommerce' ),
 				'total_agents'         => count( Replyan_AI_DB::get_agents() ),
+				'agents'               => array_values( array_map( function( $a ) {
+					return array(
+						'id'   => (int) $a['id'],
+						'name' => $a['agent_name'],
+					);
+				}, Replyan_AI_DB::get_agents() ) ),
 				'pm'				   => 'paypal',
 				'is_pro'               => Replyan_AI_License::isPro(),
 				'license'              => array(
@@ -280,7 +287,8 @@ final class Replyan_AI_Admin {
 
 		$page = absint( $_POST['page'] ?? 1 ) ?: 1;
 		$source_filter = sanitize_text_field( wp_unslash( $_POST['source_filter'] ?? 'all' ) );
-		$data = Replyan_AI_DB::get_sessions( $page, 30, $source_filter );
+		$agent_filter  = sanitize_text_field( wp_unslash( $_POST['agent_filter'] ?? 'all' ) );
+		$data = Replyan_AI_DB::get_sessions( $page, 30, $source_filter, $agent_filter );
 
 		wp_send_json_success( $data );
 	}
@@ -469,7 +477,8 @@ final class Replyan_AI_Admin {
 		$page          = absint( $request->get_param( 'page' ) ?: 1 );
 		$per_page      = absint( $request->get_param( 'per_page' ) ?: 10 );
 		$source_filter = sanitize_text_field( wp_unslash( $request->get_param( 'source_filter' ) ?? 'all' ) );
-		$data          = Replyan_AI_DB::get_sessions( $page, $per_page, $source_filter );
+		$agent_filter  = sanitize_text_field( wp_unslash( $request->get_param( 'agent_filter' ) ?? 'all' ) );
+		$data          = Replyan_AI_DB::get_sessions( $page, $per_page, $source_filter, $agent_filter );
 
 		return rest_ensure_response( array(
 			'success' => true,
@@ -525,6 +534,28 @@ final class Replyan_AI_Admin {
 		} else {
 			wp_send_json_error( array( 'message' => __( 'Failed to save agent.', 'replyan-ai' ) ), 500 );
 		}
+	}
+
+	public function upload_agent_avatar(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Unauthorized', 'replyan-ai' ) ), 403 );
+		}
+
+		check_ajax_referer( 'replyan_ai_admin_settings', 'nonce' );
+
+		$file = ! empty( $_FILES['avatar'] ) ? $_FILES['avatar'] : ( ! empty( $_FILES['image'] ) ? $_FILES['image'] : null );
+
+		if ( empty( $file ) ) {
+			wp_send_json_error( array( 'message' => __( 'No file uploaded.', 'replyan-ai' ) ), 400 );
+		}
+
+		$upload_url = Replyan_AI_Upload::handle_image_upload( $file );
+
+		if ( is_wp_error( $upload_url ) ) {
+			wp_send_json_error( array( 'message' => $upload_url->get_error_message() ), 400 );
+		}
+
+		wp_send_json_success( array( 'url' => $upload_url ) );
 	}
 
 	public function get_agents(): void {

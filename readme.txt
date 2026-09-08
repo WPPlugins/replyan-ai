@@ -1,10 +1,10 @@
 === Replyan AI – AI Chatbot, Customer Support & AI Agents ===
 Contributors: aninostephen
-+Tags: ai, chatbot, openai, claude, gemini, openrouter
+Tags: ai chatbot, chatbot, ai assistant, customer support
 Requires at least: 6.0
-Tested up to: 7.0.3
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.5
+Stable tag: 1.1.6
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -197,6 +197,14 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+
+= 1.1.6 (September 8, 2026) =
+* Added: Settings tab in the AI Agent builder with per-agent customization (Chat Title, Welcome Message, Input Placeholder, Theme Color, Avatar, and Social Links).
+* Added: Custom Hero Section Background image option for individual agents with gradient overlay.
+* Added: Redesigned frontend chat widget Home screen with modern centered social link cards and streamlined Home/Chat navigation.
+* Added: Real-time live frontend-parity widget preview in the Agent builder with interactive open/close launcher simulation.
+* Added: Filter AI Agents in the live chat.
+* Fix: Enhanced CSS isolation to prevent aggressive WordPress themes from overriding widget buttons, launcher sizing, round avatars, headings, and input styles.
 
 = 1.1.5 (September 4, 2026) =
 * Fix: Frontend chat widget fix the style become background transparent.

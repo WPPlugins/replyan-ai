@@ -23,26 +23,51 @@ final class Replyan_AI_Frontend {
 			return;
 		}
 
+		$agents           = Replyan_AI_DB::get_agents();
+		$default_agent_id = (int) ( $settings['default_agent_id'] ?? 0 );
+		$default_agent    = null;
+
+		foreach ( $agents as $a ) {
+			if ( (int) $a['id'] === $default_agent_id ) {
+				$default_agent = $a;
+				break;
+			}
+		}
+		if ( ! $default_agent && ! empty( $agents ) ) {
+			$default_agent = $agents[0];
+		}
+
+		$agent_avatar    = ! empty( $default_agent['avatar'] ) ? $default_agent['avatar'] : '';
+		$theme_color     = ! empty( $default_agent['theme_color'] ) ? $default_agent['theme_color'] : ( $settings['primary_color'] ?? '#2563eb' );
+		$chat_title      = ! empty( $default_agent['chat_title'] ) ? $default_agent['chat_title'] : ( ! empty( $default_agent['agent_name'] ) ? $default_agent['agent_name'] : ( $settings['title'] ?? 'AI Assistant' ) );
+		$welcome_message = ! empty( $default_agent['welcome_message'] ) ? $default_agent['welcome_message'] : ( $settings['welcome_message'] ?? "Hi there \u{1F44B}\nHow can we help you?" );
+		$placeholder     = ! empty( $default_agent['placeholder'] ) ? $default_agent['placeholder'] : ( $settings['placeholder'] ?? 'Type your question...' );
+		$hero_bg_image   = ! empty( $default_agent['hero_bg_image'] ) ? $default_agent['hero_bg_image'] : '';
+
 		Replyan_AI_Assets::enqueue( 'replyan-ai-frontend', 'src/frontend/main.jsx' );
 
 		wp_localize_script(
 			'replyan-ai-frontend',
 			'replyan_ai_frontend',
 			array(
-				'ajaxUrl'        => admin_url( 'admin-ajax.php' ),
-				'homeUrl'        => home_url(),
-				'restUrl'        => esc_url_raw( rest_url( 'replyan/v1/' ) ),
-				'restNonce'      => wp_create_nonce( 'wp_rest' ),
-				'nonce'          => wp_create_nonce( Replyan_AI_Settings::NONCE_ACTION ),
-				'title'          => $settings['title'],
-				'welcomeMessage' => $settings['welcome_message'],
-				'placeholder'    => $settings['placeholder'],
-				'primaryColor'   => $settings['primary_color'],
-				'autoOpen'       => '1' === $settings['auto_open'],
+				'ajaxUrl'         => admin_url( 'admin-ajax.php' ),
+				'homeUrl'         => home_url(),
+				'restUrl'         => esc_url_raw( rest_url( 'replyan/v1/' ) ),
+				'restNonce'       => wp_create_nonce( 'wp_rest' ),
+				'nonce'           => wp_create_nonce( Replyan_AI_Settings::NONCE_ACTION ),
+				'title'           => $chat_title,
+				'welcomeMessage'  => $welcome_message,
+				'placeholder'     => $placeholder,
+				'primaryColor'    => $settings['primary_color'],
+				'themeColor'      => $theme_color,
+				'agentAvatar'     => $agent_avatar,
+				'heroBgImage'     => $hero_bg_image,
+				'socialLinks'     => ! empty( $default_agent['social_links'] ) ? $default_agent['social_links'] : '',
+				'autoOpen'        => '1' === $settings['auto_open'],
 				'enableUserSound' => '1' === $settings['enable_user_sound'],
-				'userSoundFile'  => $settings['user_sound_file'],
-				'pluginUrl'      => REPLYAN_AI_URL,
-				'i18n'           => array(
+				'userSoundFile'   => $settings['user_sound_file'],
+				'pluginUrl'       => REPLYAN_AI_URL,
+				'i18n'            => array(
 					'open'       => __( 'Open chat', 'replyan-ai' ),
 					'close'      => __( 'Close chat', 'replyan-ai' ),
 					'send'       => __( 'Send', 'replyan-ai' ),
@@ -82,16 +107,56 @@ final class Replyan_AI_Frontend {
 	private function get_chat_markup( string $classes, string $agent_id = '' ): string {
 		$settings = Replyan_AI_Settings::get();
 
+		$agents           = Replyan_AI_DB::get_agents();
+		$default_agent_id = (int) ( $settings['default_agent_id'] ?? 0 );
+		$active_agent     = null;
+
+		if ( ! empty( $agent_id ) ) {
+			foreach ( $agents as $a ) {
+				if ( (int) $a['id'] === (int) $agent_id ) {
+					$active_agent = $a;
+					break;
+				}
+			}
+		}
+
+		if ( ! $active_agent ) {
+			foreach ( $agents as $a ) {
+				if ( (int) $a['id'] === $default_agent_id ) {
+					$active_agent = $a;
+					break;
+				}
+			}
+		}
+
+		if ( ! $active_agent && ! empty( $agents ) ) {
+			$active_agent = $agents[0];
+		}
+
+		$agent_avatar    = ! empty( $active_agent['avatar'] ) ? $active_agent['avatar'] : '';
+		$theme_color     = ! empty( $active_agent['theme_color'] ) ? $active_agent['theme_color'] : ( $settings['primary_color'] ?? '#2563eb' );
+		$social_links    = ! empty( $active_agent['social_links'] ) ? $active_agent['social_links'] : '';
+		$chat_title      = ! empty( $active_agent['chat_title'] ) ? $active_agent['chat_title'] : ( ! empty( $active_agent['agent_name'] ) ? $active_agent['agent_name'] : ( $settings['title'] ?? 'AI Assistant' ) );
+		$welcome_message = ! empty( $active_agent['welcome_message'] ) ? $active_agent['welcome_message'] : ( $settings['welcome_message'] ?? "Hi there \u{1F44B}\nHow can we help you?" );
+		$placeholder     = ! empty( $active_agent['placeholder'] ) ? $active_agent['placeholder'] : ( $settings['placeholder'] ?? 'Type your question...' );
+		$hero_bg_image   = ! empty( $active_agent['hero_bg_image'] ) ? $active_agent['hero_bg_image'] : '';
+
 		ob_start();
 		$display_mode = false !== strpos( $classes, 'replyan-ai-inline' ) ? 'inline' : 'floating';
 		?>
 		<div
 			class="replyan-ai-root <?php echo esc_attr( $classes ); ?>"
-			style="--replyan-ai-primary: <?php echo esc_attr( $settings['primary_color'] ); ?>;"
+			style="--replyan-ai-primary: <?php echo esc_attr( $theme_color ); ?>;"
 			data-mode="<?php echo esc_attr( $display_mode ); ?>"
 			data-position="<?php echo esc_attr( $settings['position'] ); ?>"
-			data-title="<?php echo esc_attr( $settings['title'] ); ?>"
+			data-title="<?php echo esc_attr( $chat_title ); ?>"
+			data-welcome-message="<?php echo esc_attr( $welcome_message ); ?>"
+			data-placeholder="<?php echo esc_attr( $placeholder ); ?>"
 			data-agent="<?php echo esc_attr( $agent_id ); ?>"
+			data-avatar="<?php echo esc_attr( $agent_avatar ); ?>"
+			data-hero-bg="<?php echo esc_url( $hero_bg_image ); ?>"
+			data-theme-color="<?php echo esc_attr( $theme_color ); ?>"
+			data-social-links="<?php echo esc_attr( $social_links ); ?>"
 		></div>
 		<?php
 		return (string) ob_get_clean();
