@@ -527,6 +527,15 @@ final class Replyan_AI_Admin {
 			}
 		}
 
+		// Social integration is a Pro feature
+		if ( ! Replyan_AI_License::isPro() ) {
+			$data['facebook_page_id']         = '';
+			$data['facebook_page_name']       = '';
+			$data['facebook_page_token']      = '';
+			$data['meta_instagram_id']       = '';
+			$data['meta_instagram_username'] = '';
+		}
+
 		$agent_id = Replyan_AI_DB::save_agent( $data );
 
 		if ( $agent_id ) {
@@ -684,9 +693,21 @@ final class Replyan_AI_Admin {
 			wp_send_json_error( array( 'message' => sprintf( __( 'The %s connection is currently disabled.', 'replyan-ai' ), ucfirst( $provider ) ) ), 403 );
 		}
 
+		// Optional business_info, payment_info, and improved_responses for real-time preview testing
+		$biz_raw         = isset( $_POST['business_info'] ) ? wp_unslash( (string) $_POST['business_info'] ) : '';
+		$pay_raw         = isset( $_POST['payment_info'] ) ? wp_unslash( (string) $_POST['payment_info'] ) : '';
+		$imp_raw         = isset( $_POST['improved_responses'] ) ? wp_unslash( (string) $_POST['improved_responses'] ) : '';
+		$extra_prompt    = Replyan_AI_DB::format_business_and_payment_prompt( array(
+			'business_info' => $biz_raw,
+			'payment_info'  => $pay_raw,
+		) );
+		$improved_prompt = Replyan_AI_DB::format_improved_responses_prompt( array(
+			'improved_responses' => $imp_raw,
+		) );
+
 		$settings = array_merge( $base_settings, array(
 			'model'            => $model,
-			'system_prompt'    => $instruction,
+			'system_prompt'    => $instruction . $extra_prompt . $improved_prompt,
 			'temperature'      => $temperature,
 			'max_tokens'       => $max_tokens,
 			'skip_agent_fetch' => true,

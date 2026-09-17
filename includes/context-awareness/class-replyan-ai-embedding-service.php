@@ -156,7 +156,11 @@ class Replyan_AI_Embedding_Service {
 			throw new Exception( 'Gemini API key is missing.' );
 		}
 
-		$model = $this->model ?: 'text-embedding-004';
+		$raw_model = $this->model ?: 'text-embedding-004';
+		$model     = str_replace( array( 'google/', 'models/' ), '', $raw_model );
+		if ( 'gemini-embedding-001' === $model || empty( $model ) ) {
+			$model = 'text-embedding-004';
+		}
 		$url   = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:embedContent?key={$api_key}";
 
 		$response = wp_remote_post( $url, array(

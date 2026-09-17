@@ -1,0 +1,1 @@
+import{ba as e}from"./sparkles-D_icFXjS.js";import{T as a}from"../assets/admin-CpxpQ-oP.js";const{Title:n,Text:t}=a;function l({title:s,description:r}){return e.jsxs("div",{className:"cai-mb-4",children:[e.jsx(n,{level:4,style:{marginTop:0},children:s}),r&&e.jsx(t,{type:"secondary",children:r})]})}export{l as I};

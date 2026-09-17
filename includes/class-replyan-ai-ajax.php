@@ -177,6 +177,14 @@ final class Replyan_AI_Ajax {
 				$settings['model'] = $agent['model'];
 				if ( empty( $settings['skip_agent_prompt'] ) ) {
 					$settings['system_prompt'] = $agent['instruction'];
+					$business_prompt           = Replyan_AI_DB::format_business_and_payment_prompt( $agent );
+					if ( ! empty( $business_prompt ) ) {
+						$settings['system_prompt'] .= $business_prompt;
+					}
+					$improved_prompt           = Replyan_AI_DB::format_improved_responses_prompt( $agent );
+					if ( ! empty( $improved_prompt ) ) {
+						$settings['system_prompt'] .= $improved_prompt;
+					}
 					$settings['temperature']   = $agent['temperature'];
 					$settings['max_tokens']    = $agent['max_tokens'];
 				}

@@ -49,6 +49,7 @@ final class Replyan_AI_Settings {
 			'admin_sound_file'   => '',
 			'enable_user_sound'  => '0',
 			'user_sound_file'    => '',
+			'delete_data_on_uninstall' => '0',
 		);
 	}
 
@@ -103,21 +104,46 @@ final class Replyan_AI_Settings {
 		$current  = self::get();
 		$output   = array();
 
-		$output['enabled']          = empty( $input['enabled'] ) ? '0' : '1';
-		$output['auto_open']        = empty( $input['auto_open'] ) ? '0' : '1';
-		$output['display_mode']     = in_array( $input['display_mode'] ?? '', array( 'floating', 'shortcode' ), true ) ? $input['display_mode'] : $defaults['display_mode'];
-		$output['title']            = sanitize_text_field( $input['title'] ?? $defaults['title'] );
-		$output['welcome_message']  = sanitize_textarea_field( $input['welcome_message'] ?? $defaults['welcome_message'] );
-		$output['placeholder']      = sanitize_text_field( $input['placeholder'] ?? $defaults['placeholder'] );
-		$output['model']            = self::sanitize_model( $input['model'] ?? $defaults['model'] );
-		$output['system_prompt']    = sanitize_textarea_field( $input['system_prompt'] ?? $defaults['system_prompt'] );
-		$output['position']         = in_array( $input['position'] ?? '', array( 'bottom-right', 'bottom-left' ), true ) ? $input['position'] : $defaults['position'];
-		$output['primary_color']    = sanitize_hex_color( $input['primary_color'] ?? $defaults['primary_color'] ) ?: $defaults['primary_color'];
-		$output['temperature']      = (string) min( 2, max( 0, (float) ( $input['temperature'] ?? $defaults['temperature'] ) ) );
-		$output['max_tokens']       = (string) min( 4000, max( 50, absint( $input['max_tokens'] ?? $defaults['max_tokens'] ) ) );
-		$output['default_agent_id'] = absint( $input['default_agent_id'] ?? ( $current['default_agent_id'] ?? $defaults['default_agent_id'] ) );
-		$output['knowledge_sources']= isset( $input['knowledge_sources'] ) && is_array( $input['knowledge_sources'] ) ? array_map( 'sanitize_text_field', $input['knowledge_sources'] ) : $defaults['knowledge_sources'];
-		$output['index_permalinks'] = empty( $input['index_permalinks'] ) ? '0' : '1';
+		$output['enabled']      = isset( $input['enabled'] ) ? ( empty( $input['enabled'] ) ? '0' : '1' ) : ( $current['enabled'] ?? '1' );
+		$output['auto_open']    = isset( $input['auto_open'] ) ? ( empty( $input['auto_open'] ) ? '0' : '1' ) : ( $current['auto_open'] ?? '0' );
+		$output['display_mode'] = isset( $input['display_mode'] ) && in_array( $input['display_mode'], array( 'floating', 'shortcode' ), true )
+			? $input['display_mode']
+			: ( $current['display_mode'] ?? $defaults['display_mode'] );
+
+		$output['title']           = isset( $input['title'] ) ? sanitize_text_field( $input['title'] ) : ( $current['title'] ?? $defaults['title'] );
+		$output['welcome_message'] = isset( $input['welcome_message'] ) ? sanitize_textarea_field( $input['welcome_message'] ) : ( $current['welcome_message'] ?? $defaults['welcome_message'] );
+		$output['placeholder']     = isset( $input['placeholder'] ) ? sanitize_text_field( $input['placeholder'] ) : ( $current['placeholder'] ?? $defaults['placeholder'] );
+		$output['model']           = isset( $input['model'] ) ? self::sanitize_model( $input['model'] ) : ( $current['model'] ?? $defaults['model'] );
+		$output['system_prompt']   = isset( $input['system_prompt'] ) ? sanitize_textarea_field( $input['system_prompt'] ) : ( $current['system_prompt'] ?? $defaults['system_prompt'] );
+
+		$output['position'] = isset( $input['position'] ) && in_array( $input['position'], array( 'bottom-right', 'bottom-left' ), true )
+			? $input['position']
+			: ( $current['position'] ?? $defaults['position'] );
+
+		$output['primary_color'] = isset( $input['primary_color'] )
+			? ( sanitize_hex_color( $input['primary_color'] ) ?: ( $current['primary_color'] ?? $defaults['primary_color'] ) )
+			: ( $current['primary_color'] ?? $defaults['primary_color'] );
+
+		$output['temperature'] = isset( $input['temperature'] )
+			? (string) min( 2, max( 0, (float) $input['temperature'] ) )
+			: (string) ( $current['temperature'] ?? $defaults['temperature'] );
+
+		$output['max_tokens'] = isset( $input['max_tokens'] )
+			? (string) min( 4000, max( 50, absint( $input['max_tokens'] ) ) )
+			: (string) ( $current['max_tokens'] ?? $defaults['max_tokens'] );
+
+		$output['default_agent_id'] = isset( $input['default_agent_id'] )
+			? absint( $input['default_agent_id'] )
+			: absint( $current['default_agent_id'] ?? $defaults['default_agent_id'] );
+
+		$output['knowledge_sources'] = isset( $input['knowledge_sources'] ) && is_array( $input['knowledge_sources'] )
+			? array_values( array_map( 'sanitize_text_field', $input['knowledge_sources'] ) )
+			: ( $current['knowledge_sources'] ?? $defaults['knowledge_sources'] );
+
+		$output['index_permalinks'] = isset( $input['index_permalinks'] )
+			? ( empty( $input['index_permalinks'] ) ? '0' : '1' )
+			: ( $current['index_permalinks'] ?? '1' );
+
 		if ( isset( $input['cpt_fields_config'] ) && is_array( $input['cpt_fields_config'] ) ) {
 			$clean_cpt_config = array();
 			foreach ( $input['cpt_fields_config'] as $cpt_key => $cpt_val ) {
@@ -135,18 +161,44 @@ final class Replyan_AI_Settings {
 		} else {
 			$output['cpt_fields_config'] = $current['cpt_fields_config'] ?? array();
 		}
-		$output['embedding_provider']= sanitize_text_field( $input['embedding_provider'] ?? $defaults['embedding_provider'] );
-		$output['embedding_model']   = sanitize_text_field( $input['embedding_model'] ?? $defaults['embedding_model'] );
-		$output['similarity_threshold'] = (float) min( 0.99, max( 0.1, (float) ( $input['similarity_threshold'] ?? $defaults['similarity_threshold'] ) ) );
+
+		$output['embedding_provider'] = isset( $input['embedding_provider'] )
+			? sanitize_text_field( $input['embedding_provider'] )
+			: ( $current['embedding_provider'] ?? $defaults['embedding_provider'] );
+
+		$output['embedding_model'] = isset( $input['embedding_model'] )
+			? sanitize_text_field( $input['embedding_model'] )
+			: ( $current['embedding_model'] ?? $defaults['embedding_model'] );
+
+		$output['similarity_threshold'] = isset( $input['similarity_threshold'] )
+			? (float) min( 0.99, max( 0.1, (float) $input['similarity_threshold'] ) )
+			: (float) ( $current['similarity_threshold'] ?? $defaults['similarity_threshold'] );
+
+		$output['delete_data_on_uninstall'] = isset( $input['delete_data_on_uninstall'] )
+			? ( empty( $input['delete_data_on_uninstall'] ) ? '0' : '1' )
+			: ( $current['delete_data_on_uninstall'] ?? '0' );
+
 		$output['settings_version'] = '2';
 
 		// Sound notification settings.
-		$output['enable_admin_sound'] = empty( $input['enable_admin_sound'] ) ? '0' : '1';
-		$output['admin_sound_file']   = sanitize_file_name( $input['admin_sound_file'] ?? '' );
-		$output['enable_user_sound']  = empty( $input['enable_user_sound'] ) ? '0' : '1';
-		$output['user_sound_file']    = sanitize_file_name( $input['user_sound_file'] ?? '' );
+		$output['enable_admin_sound'] = isset( $input['enable_admin_sound'] )
+			? ( empty( $input['enable_admin_sound'] ) ? '0' : '1' )
+			: ( $current['enable_admin_sound'] ?? '0' );
 
-		$new_api_key    = sanitize_text_field( $input['api_key'] ?? '' );
+		$output['admin_sound_file'] = isset( $input['admin_sound_file'] )
+			? sanitize_file_name( $input['admin_sound_file'] )
+			: ( $current['admin_sound_file'] ?? '' );
+
+		$output['enable_user_sound'] = isset( $input['enable_user_sound'] )
+			? ( empty( $input['enable_user_sound'] ) ? '0' : '1' )
+			: ( $current['enable_user_sound'] ?? '0' );
+
+		$output['user_sound_file'] = isset( $input['user_sound_file'] )
+			? sanitize_file_name( $input['user_sound_file'] )
+			: ( $current['user_sound_file'] ?? '' );
+
+		// OpenAI Key Handling
+		$new_api_key    = isset( $input['api_key'] ) ? sanitize_text_field( $input['api_key'] ) : '';
 		$delete_api_key = ( '1' === ( $input['api_key_delete'] ?? '0' ) );
 
 		if ( $delete_api_key ) {
@@ -157,11 +209,13 @@ final class Replyan_AI_Settings {
 			$output['api_key_enabled'] = '1';
 		} else {
 			$output['api_key']         = $current['api_key'] ?? '';
-			$output['api_key_enabled'] = empty( $input['api_key_enabled'] ) ? '0' : '1';
+			$output['api_key_enabled'] = isset( $input['api_key_enabled'] )
+				? ( empty( $input['api_key_enabled'] ) ? '0' : '1' )
+				: ( $current['api_key_enabled'] ?? '1' );
 		}
 
 		// Anthropic Key Handling
-		$new_anthropic_key    = sanitize_text_field( $input['anthropic_api_key'] ?? '' );
+		$new_anthropic_key    = isset( $input['anthropic_api_key'] ) ? sanitize_text_field( $input['anthropic_api_key'] ) : '';
 		$delete_anthropic_key = ( '1' === ( $input['anthropic_api_key_delete'] ?? '0' ) );
 
 		if ( $delete_anthropic_key ) {
@@ -172,11 +226,13 @@ final class Replyan_AI_Settings {
 			$output['anthropic_api_key_enabled'] = '1';
 		} else {
 			$output['anthropic_api_key']         = $current['anthropic_api_key'] ?? '';
-			$output['anthropic_api_key_enabled'] = empty( $input['anthropic_api_key_enabled'] ) ? '0' : '1';
+			$output['anthropic_api_key_enabled'] = isset( $input['anthropic_api_key_enabled'] )
+				? ( empty( $input['anthropic_api_key_enabled'] ) ? '0' : '1' )
+				: ( $current['anthropic_api_key_enabled'] ?? '1' );
 		}
 
 		// Gemini Key Handling
-		$new_gemini_key    = sanitize_text_field( $input['gemini_api_key'] ?? '' );
+		$new_gemini_key    = isset( $input['gemini_api_key'] ) ? sanitize_text_field( $input['gemini_api_key'] ) : '';
 		$delete_gemini_key = ( '1' === ( $input['gemini_api_key_delete'] ?? '0' ) );
 
 		if ( $delete_gemini_key ) {
@@ -187,11 +243,13 @@ final class Replyan_AI_Settings {
 			$output['gemini_api_key_enabled'] = '1';
 		} else {
 			$output['gemini_api_key']         = $current['gemini_api_key'] ?? '';
-			$output['gemini_api_key_enabled'] = empty( $input['gemini_api_key_enabled'] ) ? '0' : '1';
+			$output['gemini_api_key_enabled'] = isset( $input['gemini_api_key_enabled'] )
+				? ( empty( $input['gemini_api_key_enabled'] ) ? '0' : '1' )
+				: ( $current['gemini_api_key_enabled'] ?? '1' );
 		}
 
 		// OpenRouter Key Handling
-		$new_openrouter_key    = sanitize_text_field( $input['openrouter_api_key'] ?? '' );
+		$new_openrouter_key    = isset( $input['openrouter_api_key'] ) ? sanitize_text_field( $input['openrouter_api_key'] ) : '';
 		$delete_openrouter_key = ( '1' === ( $input['openrouter_api_key_delete'] ?? '0' ) );
 
 		if ( $delete_openrouter_key ) {
@@ -202,7 +260,9 @@ final class Replyan_AI_Settings {
 			$output['openrouter_api_key_enabled'] = '1';
 		} else {
 			$output['openrouter_api_key']         = $current['openrouter_api_key'] ?? '';
-			$output['openrouter_api_key_enabled'] = empty( $input['openrouter_api_key_enabled'] ) ? '0' : '1';
+			$output['openrouter_api_key_enabled'] = isset( $input['openrouter_api_key_enabled'] )
+				? ( empty( $input['openrouter_api_key_enabled'] ) ? '0' : '1' )
+				: ( $current['openrouter_api_key_enabled'] ?? '1' );
 		}
 
 		return $output;

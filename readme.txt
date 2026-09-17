@@ -1,10 +1,10 @@
 === Replyan AI – AI Chatbot, Customer Support & AI Agents ===
 Contributors: aninostephen
-Tags: ai chatbot, chatbot, ai assistant, customer support
+Tags: ai chatbot, chatbot, ai assistant, customer support, live chat
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.6
+Stable tag: 1.2.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -197,6 +197,11 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+
+= 1.2.0 (September 17, 2026) =
+* Added: Document and PDF upload support in the Agent Knowledge Base tab.
+* Added: Business and Payment Information in the Instruction tab to enhance AI agent responses.
+* Added: Response Tuning in the Instruction tab to customize and calibrate AI agent behavior.
 
 = 1.1.6 (September 8, 2026) =
 * Added: Settings tab in the AI Agent builder with per-agent customization (Chat Title, Welcome Message, Input Placeholder, Theme Color, Avatar, and Social Links).

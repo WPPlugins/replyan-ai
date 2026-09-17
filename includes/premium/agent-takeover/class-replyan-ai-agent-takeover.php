@@ -79,6 +79,8 @@ final class Replyan_AI_Agent_Takeover {
 		// Increment unread count for user so they see the badge
 		Replyan_AI_DB::increment_unread( $session_id, 'user' );
 
+		do_action( 'replyan_ai_admin_message_sent', $session_id, $content );
+
 		wp_send_json_success();
 	}
 

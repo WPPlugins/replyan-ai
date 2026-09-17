@@ -37,19 +37,24 @@ class Replyan_AI_Vector_Storage {
 	}
 
 	/**
-	 * Deletes all chunks for a given post.
+	 * Deletes all chunks for a given post or document.
 	 *
-	 * @param int $post_id
+	 * @param int    $post_id
+	 * @param string $post_type Optional post_type filter.
 	 */
-	public function delete_chunks( int $post_id ): void {
+	public function delete_chunks( int $post_id, string $post_type = '' ): void {
 		global $wpdb;
 
+		$where        = array( 'post_id' => $post_id );
+		$where_format = array( '%d' );
+
+		if ( ! empty( $post_type ) ) {
+			$where['post_type'] = $post_type;
+			$where_format[]     = '%s';
+		}
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->delete(
-			$this->table_name,
-			array( 'post_id' => $post_id ),
-			array( '%d' )
-		);
+		$wpdb->delete( $this->table_name, $where, $where_format );
 	}
 
 	/**
@@ -57,6 +62,7 @@ class Replyan_AI_Vector_Storage {
 	 *
 	 * @param array $data {
 	 *     @type int    $post_id
+	 *     @type int    $agent_id
 	 *     @type int    $chunk_index
 	 *     @type string $post_type
 	 *     @type string $title
@@ -75,6 +81,7 @@ class Replyan_AI_Vector_Storage {
 			$this->table_name,
 			array(
 				'post_id'     => $data['post_id'],
+				'agent_id'    => $data['agent_id'] ?? 0,
 				'chunk_index' => $data['chunk_index'],
 				'post_type'   => $data['post_type'],
 				'title'       => $data['title'],
@@ -85,6 +92,7 @@ class Replyan_AI_Vector_Storage {
 				'checksum'    => $data['checksum'],
 			),
 			array(
+				'%d',
 				'%d',
 				'%d',
 				'%s',
@@ -103,14 +111,20 @@ class Replyan_AI_Vector_Storage {
 	 *
 	 * @param array $query_embedding
 	 * @param int   $limit
+	 * @param int   $agent_id Optional agent ID to filter chunks for (0 = global only, >0 = global + agent-specific).
 	 * @return array
 	 */
-	public function search_similar_chunks( array $query_embedding, int $limit = 5 ): array {
+	public function search_similar_chunks( array $query_embedding, int $limit = 5, int $agent_id = 0 ): array {
 		global $wpdb;
 
-		// Fetch all embeddings to compute similarity in memory
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$rows = $wpdb->get_results( "SELECT id, embedding FROM {$this->table_name}", ARRAY_A );
+		// Fetch all relevant embeddings to compute similarity in memory
+		if ( $agent_id > 0 ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, embedding FROM {$this->table_name} WHERE agent_id = 0 OR agent_id = %d", $agent_id ), ARRAY_A );
+		} else {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$rows = $wpdb->get_results( "SELECT id, embedding FROM {$this->table_name} WHERE agent_id = 0", ARRAY_A );
+		}
 
 		if ( empty( $rows ) ) {
 			return array();

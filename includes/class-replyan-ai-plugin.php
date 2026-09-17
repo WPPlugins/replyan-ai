@@ -49,6 +49,10 @@ final class Replyan_AI_Plugin {
 			( new Replyan_AI_Optimization_Instruction() )->register_hooks();
 		}
 
+		if ( class_exists( 'Replyan_AI_SaaS_Meta' ) ) {
+			Replyan_AI_SaaS_Meta::instance()->register_hooks();
+		}
+
 		if ( file_exists( REPLYAN_AI_DIR . 'includes/premium/index.php' ) ) {
 			require_once REPLYAN_AI_DIR . 'includes/premium/index.php';
 			if ( function_exists( 'replyan_ai_premium_register_hooks' ) ) {
@@ -121,6 +125,8 @@ final class Replyan_AI_Plugin {
 			if ( function_exists( 'replyan_ai_premium_create_tables' ) ) {
 				replyan_ai_premium_create_tables();
 			}
+
+			Replyan_AI_DB::migrate_legacy_settings_to_default_agent();
 			
 			add_option( 'replyan_ai_license_key', '' );
 			add_option( 'replyan_ai_license_status', 'inactive' );
@@ -130,6 +136,12 @@ final class Replyan_AI_Plugin {
 			add_option( 'replyan_ai_license_expires_at', 0 );
 			
 			update_option( 'replyan_ai_db_version', $target_db_version, false );
+		}
+
+		// One-time legacy settings migration for existing users who already updated DB version.
+		if ( ! get_option( 'replyan_ai_legacy_settings_migrated', false ) ) {
+			Replyan_AI_DB::migrate_legacy_settings_to_default_agent();
+			update_option( 'replyan_ai_legacy_settings_migrated', '1', false );
 		}
 	}
 

@@ -21,6 +21,7 @@ require_once __DIR__ . '/class-replyan-ai-content-chunker.php';
 require_once __DIR__ . '/class-replyan-ai-embedding-service.php';
 require_once __DIR__ . '/class-replyan-ai-vector-storage.php';
 require_once __DIR__ . '/class-replyan-ai-sync-service.php';
+require_once __DIR__ . '/class-replyan-ai-document-service.php';
 
 final class Replyan_AI_Context_Awareness {
 
@@ -96,7 +97,7 @@ final class Replyan_AI_Context_Awareness {
 
 			if ( ! is_wp_error( $query_embedding ) && ! empty( $query_embedding ) && is_array( $query_embedding ) ) {
 				$vector_storage = new Replyan_AI_Vector_Storage();
-				$vector_chunks  = $vector_storage->search_similar_chunks( $query_embedding, 5 );
+				$vector_chunks  = $vector_storage->search_similar_chunks( $query_embedding, 5, $agent_id );
 			}
 		} catch ( Throwable $e ) {
 			// Fail gracefully if embedding service encounters API or provider error
@@ -105,15 +106,34 @@ final class Replyan_AI_Context_Awareness {
 		// 3. Keyword / Numeric Exact Match Search (Hybrid Search with Weighted Ranking)
 		$keyword_chunks = array();
 
+		// Detect common business intent queries (Location/Office, Contact Info, Business Hours)
+		$is_location_query = (bool) (
+			preg_match( '/\bwhere\s+(is|are|can\s+i\s+find|to\s+find)\b.*?\b(you|your|office|clinic|hospital|headquarters|hq|store|shop|located)\b/i', $search_query ) ||
+			preg_match( '/\bwhere\s+(are\s+you|is\s+it|are\s+we)\s+located\b/i', $search_query ) ||
+			preg_match( '/\b(what\s+is|what\'s|tell\s+me|give\s+me|know)\b.*?\b(your|the)\b.*?\b(address|location|office|clinic)\b/i', $search_query ) ||
+			preg_match( '/\b(your\s+(address|office|clinic|location|headquarters|hq)|office\s+address|clinic\s+address|physical\s+address)\b/i', $search_query ) ||
+			preg_match( '/\b(directions\s+to|how\s+to\s+(get\s+to|visit|reach))\b.*?\b(you|your|office|clinic|store)\b/i', $search_query )
+		);
+
+		$is_contact_query = (bool) (
+			preg_match( '/\b(how\s+to\s+contact|how\s+can\s+i\s+(contact|reach|call)|contact\s+(you|us|info|details)|get\s+in\s+touch)\b/i', $search_query ) ||
+			preg_match( '/\b(your\s+(phone|telephone|mobile|email|contact)|what\s+is\s+(your|the)\s+(phone|number|email))\b/i', $search_query )
+		);
+
+		$is_hours_query = (bool) (
+			preg_match( '/\b(what\s+are\s+your\s+hours|when\s+(are\s+you|do\s+you)\s+open|opening\s+hours|business\s+hours|clinic\s+hours|office\s+hours|operating\s+hours|closing\s+time)\b/i', $search_query ) ||
+			preg_match( '/\b(are\s+you\s+open|what\s+time\s+do\s+you\s+(open|close))\b/i', $search_query )
+		);
+
 		// Extract numeric tokens (Zip codes, IDs, prices - e.g. 19107, 90210)
 		$numeric_tokens = array();
-		if ( preg_match_all( '/\b\d{3,}\b/', $message, $num_matches ) ) {
+		if ( preg_match_all( '/\b\d{3,}\b/', $search_query, $num_matches ) ) {
 			$numeric_tokens = array_unique( $num_matches[0] );
 		}
 
 		// Extract alphabetic words
 		$valid_words = array();
-		if ( preg_match_all( '/\b[a-zA-Z]{3,}\b/', $message, $word_matches ) ) {
+		if ( preg_match_all( '/\b[a-zA-Z]{3,}\b/', $search_query, $word_matches ) ) {
 			$raw_words  = array_unique( $word_matches[0] );
 			$stop_words = array(
 				// Common conversational stopwords
@@ -123,7 +143,7 @@ final class Replyan_AI_Context_Awareness {
 				'into', 'been', 'were', 'they', 'them', 'their', 'then', 'than', 'also', 'just', 'such',
 				'much', 'many', 'very', 'could', 'should', 'would', 'hello', 'available', 'options',
 				// Knowledge base structural labels (prevent matching all chunks)
-				'zip', 'code', 'postal', 'street', 'address', 'link', 'http', 'https', 'localhost',
+				'zip', 'code', 'postal', 'street', 'link', 'http', 'https', 'localhost',
 				'title', 'description', 'place', 'places', 'post', 'posts', 'page', 'pages', 'property',
 				'properties', 'source', 'state', 'country', 'region'
 			);
@@ -131,7 +151,30 @@ final class Replyan_AI_Context_Awareness {
 			foreach ( $raw_words as $w ) {
 				$w_lower = strtolower( $w );
 				if ( ! in_array( $w_lower, $stop_words, true ) ) {
-					$valid_words[] = $w;
+					$valid_words[] = $w_lower;
+				}
+			}
+		}
+
+		// Automatically expand relevant synonyms based on detected business intent
+		if ( $is_location_query ) {
+			foreach ( array( 'address', 'location', 'office', 'clinic', 'contact' ) as $syn ) {
+				if ( ! in_array( $syn, $valid_words, true ) ) {
+					$valid_words[] = $syn;
+				}
+			}
+		}
+		if ( $is_contact_query ) {
+			foreach ( array( 'contact', 'phone', 'email' ) as $syn ) {
+				if ( ! in_array( $syn, $valid_words, true ) ) {
+					$valid_words[] = $syn;
+				}
+			}
+		}
+		if ( $is_hours_query ) {
+			foreach ( array( 'hours', 'schedule', 'open' ) as $syn ) {
+				if ( ! in_array( $syn, $valid_words, true ) ) {
+					$valid_words[] = $syn;
 				}
 			}
 		}
@@ -153,6 +196,14 @@ final class Replyan_AI_Context_Awareness {
 				$where_params[] = $like;
 			}
 
+			// Boost core informational pages (Contact, Location, About) when business inquiries are detected
+			if ( $is_location_query || $is_contact_query || $is_hours_query ) {
+				$score_parts[]  = '(CASE WHEN title LIKE %s THEN 8 WHEN title LIKE %s THEN 6 WHEN title LIKE %s THEN 5 ELSE 0 END)';
+				$score_params[] = '%Contact%';
+				$score_params[] = '%Location%';
+				$score_params[] = '%About%';
+			}
+
 			// Specific word tokens (title match = 4 pts, content match = 1.5 pts)
 			foreach ( $valid_words as $word ) {
 				$like           = '%' . $wpdb->esc_like( $word ) . '%';
@@ -165,12 +216,13 @@ final class Replyan_AI_Context_Awareness {
 			}
 
 			if ( ! empty( $where_parts ) ) {
-				$score_sql  = implode( ' + ', $score_parts );
-				$where_sql  = implode( ' OR ', $where_parts );
-				$all_params = array_merge( $score_params, $where_params );
+				$score_sql    = implode( ' + ', $score_parts );
+				$where_sql    = implode( ' OR ', $where_parts );
+				$all_params   = array_merge( $score_params, $where_params );
+				$all_params[] = $agent_id;
 
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter
-				$kw_results = $wpdb->get_results( $wpdb->prepare( "SELECT id, post_id, title, content, url, ({$score_sql}) AS relevance_score FROM {$table} WHERE {$where_sql} ORDER BY relevance_score DESC LIMIT 5", ...$all_params ), ARRAY_A );
+				$kw_results = $wpdb->get_results( $wpdb->prepare( "SELECT id, post_id, title, content, url, ({$score_sql}) AS relevance_score FROM {$table} WHERE ({$where_sql}) AND (agent_id = 0 OR agent_id = %d) ORDER BY relevance_score DESC LIMIT 5", ...$all_params ), ARRAY_A );
 
 				if ( ! empty( $kw_results ) ) {
 					foreach ( $kw_results as $row ) {
@@ -291,6 +343,47 @@ final class Replyan_AI_Context_Awareness {
 		register_rest_route( 'replyan/v1', '/admin/context-awareness/save-cpt-fields', array(
 			'methods'             => WP_REST_Server::CREATABLE,
 			'callback'            => array( $this, 'save_cpt_fields' ),
+			'permission_callback' => function () {
+				return current_user_can( 'manage_options' );
+			},
+		) );
+
+		// Agent Knowledge Base Document endpoints
+		register_rest_route( 'replyan/v1', '/admin/agents/(?P<agent_id>\d+)/knowledge/extract', array(
+			'methods'             => WP_REST_Server::CREATABLE,
+			'callback'            => array( $this, 'rest_extract_document' ),
+			'permission_callback' => function () {
+				return current_user_can( 'manage_options' );
+			},
+		) );
+
+		register_rest_route( 'replyan/v1', '/admin/agents/(?P<agent_id>\d+)/knowledge/save', array(
+			'methods'             => WP_REST_Server::CREATABLE,
+			'callback'            => array( $this, 'rest_save_document' ),
+			'permission_callback' => function () {
+				return current_user_can( 'manage_options' );
+			},
+		) );
+
+		register_rest_route( 'replyan/v1', '/admin/agents/(?P<agent_id>\d+)/knowledge/documents', array(
+			'methods'             => WP_REST_Server::READABLE,
+			'callback'            => array( $this, 'rest_get_documents' ),
+			'permission_callback' => function () {
+				return current_user_can( 'manage_options' );
+			},
+		) );
+
+		register_rest_route( 'replyan/v1', '/admin/agents/(?P<agent_id>\d+)/knowledge/documents/(?P<doc_id>\d+)', array(
+			'methods'             => WP_REST_Server::EDITABLE,
+			'callback'            => array( $this, 'rest_update_document' ),
+			'permission_callback' => function () {
+				return current_user_can( 'manage_options' );
+			},
+		) );
+
+		register_rest_route( 'replyan/v1', '/admin/agents/(?P<agent_id>\d+)/knowledge/documents/(?P<doc_id>\d+)', array(
+			'methods'             => WP_REST_Server::DELETABLE,
+			'callback'            => array( $this, 'rest_delete_document' ),
 			'permission_callback' => function () {
 				return current_user_can( 'manage_options' );
 			},
@@ -616,5 +709,118 @@ final class Replyan_AI_Context_Awareness {
 	private function count_posts_with_content( string $post_type ): int {
 		$counts = wp_count_posts( $post_type );
 		return isset( $counts->publish ) ? (int) $counts->publish : 0;
+	}
+
+	/**
+	 * REST handler: Extract text from uploaded document.
+	 *
+	 * @param WP_REST_Request $request
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function rest_extract_document( WP_REST_Request $request ) {
+		@ini_set( 'max_execution_time', '300' );
+		@set_time_limit( 300 );
+
+		$files = $request->get_file_params();
+		if ( empty( $files['file'] ) ) {
+			return new WP_Error( 'missing_file', __( 'No file was uploaded.', 'replyan-ai' ), array( 'status' => 400 ) );
+		}
+
+		$provider = sanitize_text_field( $request->get_param( 'provider' ) ?? '' );
+		$model    = sanitize_text_field( $request->get_param( 'model' ) ?? '' );
+
+		try {
+			$doc_service = new Replyan_AI_Document_Service();
+			$result      = $doc_service->extract_text_from_file( $files['file'], $provider, $model );
+			return rest_ensure_response( $result );
+		} catch ( Exception $e ) {
+			return new WP_Error( 'extraction_failed', $e->getMessage(), array( 'status' => 400 ) );
+		}
+	}
+
+	/**
+	 * REST handler: Save reviewed document and generate vector chunks.
+	 *
+	 * @param WP_REST_Request $request
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function rest_save_document( WP_REST_Request $request ) {
+		@ini_set( 'max_execution_time', '300' );
+		@set_time_limit( 300 );
+
+		$agent_id = (int) $request->get_param( 'agent_id' );
+		$params   = $request->get_json_params();
+
+		if ( empty( $params ) ) {
+			$params = $request->get_body_params();
+		}
+
+		try {
+			$doc_service = new Replyan_AI_Document_Service();
+			$result      = $doc_service->save_document( $agent_id, $params );
+			return rest_ensure_response( $result );
+		} catch ( Exception $e ) {
+			return new WP_Error( 'save_failed', $e->getMessage(), array( 'status' => 400 ) );
+		}
+	}
+
+	/**
+	 * REST handler: List all documents for an agent.
+	 *
+	 * @param WP_REST_Request $request
+	 * @return WP_REST_Response
+	 */
+	public function rest_get_documents( WP_REST_Request $request ): WP_REST_Response {
+		$agent_id    = (int) $request->get_param( 'agent_id' );
+		$doc_service = new Replyan_AI_Document_Service();
+		$docs        = $doc_service->get_documents( $agent_id );
+		return rest_ensure_response( $docs );
+	}
+
+	/**
+	 * REST handler: Update document text/status.
+	 *
+	 * @param WP_REST_Request $request
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function rest_update_document( WP_REST_Request $request ) {
+		$agent_id = (int) $request->get_param( 'agent_id' );
+		$doc_id   = (int) $request->get_param( 'doc_id' );
+		$params   = $request->get_json_params();
+
+		if ( empty( $params ) ) {
+			$params = $request->get_body_params();
+		}
+
+		$doc_service = new Replyan_AI_Document_Service();
+
+		// Status toggle
+		if ( isset( $params['status'] ) ) {
+			$doc_service->toggle_status( $agent_id, $doc_id, sanitize_text_field( $params['status'] ) );
+			return rest_ensure_response( array( 'success' => true ) );
+		}
+
+		// Content edit & re-embedding
+		try {
+			$params['id'] = $doc_id;
+			$result       = $doc_service->save_document( $agent_id, $params );
+			return rest_ensure_response( $result );
+		} catch ( Exception $e ) {
+			return new WP_Error( 'update_failed', $e->getMessage(), array( 'status' => 400 ) );
+		}
+	}
+
+	/**
+	 * REST handler: Delete document and all its chunks.
+	 *
+	 * @param WP_REST_Request $request
+	 * @return WP_REST_Response
+	 */
+	public function rest_delete_document( WP_REST_Request $request ): WP_REST_Response {
+		$agent_id    = (int) $request->get_param( 'agent_id' );
+		$doc_id      = (int) $request->get_param( 'doc_id' );
+		$doc_service = new Replyan_AI_Document_Service();
+		$success     = $doc_service->delete_document( $agent_id, $doc_id );
+		return rest_ensure_response( array( 'success' => $success ) );
 	}
 }
