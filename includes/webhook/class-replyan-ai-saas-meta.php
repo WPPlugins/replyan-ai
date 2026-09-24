@@ -282,6 +282,22 @@ final class Replyan_AI_SaaS_Meta {
 			}
 		}
 
+		// Query SaaS decision engine for real-time intent routing
+		if ( class_exists( 'Replyan_AI_Intent_Engine' ) ) {
+			$immediate_decision = Replyan_AI_Intent_Engine::instance()->route_decision( $text, $session_id, $agent_id, $history );
+			if ( ! empty( $immediate_decision['reply'] ) ) {
+				$reply = $immediate_decision['reply'];
+
+				Replyan_AI_DB::save_message( $session_id, 'assistant', $reply );
+				do_action( 'replyan_ai_after_response', $session_id );
+
+				$this->send_meta_response( $sender_id, $page_id, $page_access_token, $channel, $reply, $session_id );
+
+				wp_send_json( array( 'status' => 'ok' ), 200 );
+				exit;
+			}
+		}
+
 		$response = $ajax->send_to_provider( $settings, $text, $history, $session_id, $agent_id );
 
 		if ( is_wp_error( $response ) ) {
@@ -315,6 +331,7 @@ final class Replyan_AI_SaaS_Meta {
 				'settings' => $settings,
 				'message'  => $text,
 				'history'  => $history,
+				'agent_id' => $agent_id,
 			);
 			$reply = apply_filters( 'replyan_ai_parse_response', $reply, $session_id, $context );
 

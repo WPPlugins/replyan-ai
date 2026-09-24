@@ -122,10 +122,141 @@ final class Replyan_AI_Dashboard {
 			}
 		}
 
+		// AI Category Performance / Distribution (PRO Feature)
+		$category_distribution = array();
+		$sentiment_metrics     = array();
+		$is_pro                = class_exists( 'Replyan_AI_License' ) && Replyan_AI_License::isPro();
+
+		if ( $is_pro ) {
+			$insights_table = $wpdb->prefix . 'replyan_ai_conversation_insights';
+			$insights_exist = $wpdb->get_var( "SHOW TABLES LIKE '{$insights_table}'" ) === $insights_table;
+
+			if ( $insights_exist ) {
+				$configured_categories = class_exists( 'Replyan_Conversation_Insights' ) ? Replyan_Conversation_Insights::get_categories() : array();
+				$color_map             = array();
+				foreach ( $configured_categories as $cat ) {
+					if ( ! empty( $cat['name'] ) ) {
+						$key               = strtolower( trim( $cat['name'] ) );
+						$color_map[ $key ] = $cat['badge_color'] ?? '#6366f1';
+					}
+				}
+
+				$cat_counts = $wpdb->get_results( "
+					SELECT category, COUNT(id) as total_count 
+					FROM {$insights_table} 
+					WHERE category IS NOT NULL AND category != '' 
+					GROUP BY category 
+					ORDER BY total_count DESC
+				", ARRAY_A );
+
+				$seen_keys = array();
+				if ( ! empty( $cat_counts ) ) {
+					foreach ( $cat_counts as $row ) {
+						$cat_name              = trim( $row['category'] );
+						$cat_key               = strtolower( $cat_name );
+						$seen_keys[ $cat_key ] = true;
+
+						$category_distribution[] = array(
+							'name'  => $cat_name,
+							'count' => (int) $row['total_count'],
+							'color' => $color_map[ $cat_key ] ?? '#6366f1',
+						);
+					}
+				}
+
+				// Include enabled categories with 0 count so all active categories are represented
+				foreach ( $configured_categories as $cat ) {
+					if ( empty( $cat['enabled'] ) || empty( $cat['name'] ) ) {
+						continue;
+					}
+					$cat_key = strtolower( trim( $cat['name'] ) );
+					if ( empty( $seen_keys[ $cat_key ] ) ) {
+						$category_distribution[] = array(
+							'name'  => $cat['name'],
+							'count' => 0,
+							'color' => $cat['badge_color'] ?? '#6366f1',
+						);
+					}
+				}
+
+				// Sentiment Distribution & Emotions
+				$sentiment_colors = array(
+					'positive' => '#10b981',
+					'neutral'  => '#64748b',
+					'negative' => '#ef4444',
+					'mixed'    => '#8b5cf6',
+				);
+
+				$sentiment_labels = array(
+					'positive' => 'Positive',
+					'neutral'  => 'Neutral',
+					'negative' => 'Negative',
+					'mixed'    => 'Mixed',
+				);
+
+				$sentiment_counts = $wpdb->get_results( "
+					SELECT sentiment, COUNT(id) as total_count 
+					FROM {$insights_table} 
+					WHERE sentiment IS NOT NULL AND sentiment != '' 
+					GROUP BY sentiment 
+					ORDER BY total_count DESC
+				", ARRAY_A );
+
+				$total_sentiment_count = 0;
+				$positive_count        = 0;
+				$sentiment_dist        = array();
+
+				if ( ! empty( $sentiment_counts ) ) {
+					foreach ( $sentiment_counts as $row ) {
+						$s_key = strtolower( trim( $row['sentiment'] ) );
+						$count = (int) $row['total_count'];
+						$total_sentiment_count += $count;
+
+						if ( 'positive' === $s_key ) {
+							$positive_count = $count;
+						}
+
+						$sentiment_dist[] = array(
+							'name'  => $sentiment_labels[ $s_key ] ?? ucfirst( $s_key ),
+							'value' => $count,
+							'color' => $sentiment_colors[ $s_key ] ?? '#3b82f6',
+						);
+					}
+				}
+
+				// Top Emotions
+				$top_emotions   = array();
+				$emotion_counts = $wpdb->get_results( "
+					SELECT emotion, COUNT(id) as total_count 
+					FROM {$insights_table} 
+					WHERE emotion IS NOT NULL AND emotion != '' 
+					GROUP BY emotion 
+					ORDER BY total_count DESC 
+					LIMIT 5
+				", ARRAY_A );
+
+				if ( ! empty( $emotion_counts ) ) {
+					foreach ( $emotion_counts as $erow ) {
+						$top_emotions[] = array(
+							'name'  => ucfirst( trim( $erow['emotion'] ) ),
+							'count' => (int) $erow['total_count'],
+						);
+					}
+				}
+
+				$sentiment_metrics = array(
+					'distribution'  => $sentiment_dist,
+					'total'         => $total_sentiment_count,
+					'positive_rate' => $total_sentiment_count > 0 ? (int) round( ( $positive_count / $total_sentiment_count ) * 100 ) : 0,
+					'top_emotions'  => $top_emotions,
+				);
+			}
+		}
+
 		// phpcs:enable
 
 		wp_send_json_success( array(
-			'top_metrics' => array(
+			'top_metrics'           => array(
 				'total_conversations' => $total_conversations,
 				'total_leads'         => $total_leads,
 				'unread_messages'     => $unread_messages,
@@ -133,10 +264,12 @@ final class Replyan_AI_Dashboard {
 				'forms_submitted'     => $forms_submitted,
 				'total_agents'        => $total_agents,
 			),
-			'recent_conversations' => $recent_conversations,
-			'recent_leads'         => $recent_leads,
-			'form_performance'     => $form_performance,
-			'agent_performance'    => $agent_performance,
+			'recent_conversations'  => $recent_conversations,
+			'recent_leads'          => $recent_leads,
+			'form_performance'      => $form_performance,
+			'agent_performance'     => $agent_performance,
+			'category_distribution' => $category_distribution,
+			'sentiment_metrics'     => $sentiment_metrics,
 		) );
 	}
 }

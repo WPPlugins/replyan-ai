@@ -69,6 +69,9 @@ final class Replyan_AI_DB {
 			model VARCHAR(100) NOT NULL,
 			temperature FLOAT NOT NULL DEFAULT 0.8,
 			max_tokens INT(11) NOT NULL DEFAULT 1000,
+			enable_chat_history TINYINT(1) NOT NULL DEFAULT 1,
+			chat_history_limit INT(11) NOT NULL DEFAULT 30,
+			smart_delay INT(11) NOT NULL DEFAULT 0,
 			include_woocommerce TINYINT(1) DEFAULT 0,
 			facebook_page_id VARCHAR(100) DEFAULT NULL,
 			facebook_page_name VARCHAR(255) DEFAULT NULL,
@@ -185,6 +188,24 @@ final class Replyan_AI_DB {
 		if ( ! $imp_resp_row ) {
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN improved_responses LONGTEXT DEFAULT NULL AFTER payment_info" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$enable_chat_hist_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'enable_chat_history'" );
+		if ( ! $enable_chat_hist_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN enable_chat_history TINYINT(1) NOT NULL DEFAULT 1 AFTER max_tokens" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$chat_hist_limit_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'chat_history_limit'" );
+		if ( ! $chat_hist_limit_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN chat_history_limit INT(11) NOT NULL DEFAULT 30 AFTER enable_chat_history" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$smart_delay_row = $wpdb->get_row( "SHOW COLUMNS FROM {$agents_table} LIKE 'smart_delay'" );
+		if ( ! $smart_delay_row ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$agents_table} ADD COLUMN smart_delay INT(11) NOT NULL DEFAULT 0 AFTER chat_history_limit" );
 		}
 
 		// Extra safety check in case dbDelta skipped the column.
@@ -381,26 +402,50 @@ final class Replyan_AI_DB {
 	 * Get paginated sessions ordered by most recent activity.
 	 *
 	 * @param int    $page          Page number (1-based).
-	 * @param int    $per_page      Items per page.
-	 * @param string $source_filter Optional source filter ('all', 'default', 'pages').
-	 * @param string $agent_filter  Optional agent filter ('all' or agent ID).
+	 * @param int    $page            Current page.
+	 * @param int    $per_page        Items per page.
+	 * @param string $source_filter   Optional source filter ('all', 'default', 'pages').
+	 * @param string $agent_filter    Optional agent filter ('all' or agent ID).
+	 * @param string $category_filter Optional AI category filter ('all' or category name/id).
 	 * @return array{sessions: array, total: int}
 	 */
-	public static function get_sessions( int $page = 1, int $per_page = 30, string $source_filter = 'all', string $agent_filter = 'all' ): array {
+	public static function get_sessions( int $page = 1, int $per_page = 30, string $source_filter = 'all', string $agent_filter = 'all', string $category_filter = 'all' ): array {
 		global $wpdb;
 
-		$table  = $wpdb->prefix . 'replyan_ai_sessions';
-		$offset = ( $page - 1 ) * $per_page;
+		$table          = $wpdb->prefix . 'replyan_ai_sessions';
+		$insights_table = $wpdb->prefix . 'replyan_ai_conversation_insights';
+		$offset         = ( $page - 1 ) * $per_page;
 
 		$where = array();
 		if ( 'all' !== $source_filter && '' !== $source_filter ) {
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$where[] = $wpdb->prepare( 'source = %s', $source_filter );
+			$where[] = $wpdb->prepare( 's.source = %s', $source_filter );
 		}
 
 		if ( 'all' !== $agent_filter && '' !== $agent_filter ) {
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$where[] = $wpdb->prepare( 'agent_id = %d', absint( $agent_filter ) );
+			$where[] = $wpdb->prepare( 's.agent_id = %d', absint( $agent_filter ) );
+		}
+
+		if ( 'all' !== $category_filter && '' !== $category_filter ) {
+			$cat_names = array( $category_filter );
+			if ( class_exists( 'Replyan_Conversation_Insights' ) ) {
+				$all_cats = Replyan_Conversation_Insights::get_categories();
+				foreach ( $all_cats as $cat ) {
+					if ( strcasecmp( $cat['id'] ?? '', $category_filter ) === 0 || strcasecmp( $cat['name'] ?? '', $category_filter ) === 0 ) {
+						if ( ! empty( $cat['name'] ) ) {
+							$cat_names[] = $cat['name'];
+						}
+						if ( ! empty( $cat['id'] ) ) {
+							$cat_names[] = $cat['id'];
+						}
+					}
+				}
+			}
+			$cat_names    = array_values( array_unique( $cat_names ) );
+			$placeholders = implode( ', ', array_fill( 0, count( $cat_names ), '%s' ) );
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+			$where[]      = $wpdb->prepare( "ci.category IN ({$placeholders})", ...$cat_names );
 		}
 
 		$where_clause = '';
@@ -409,12 +454,12 @@ final class Replyan_AI_DB {
 		}
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} {$where_clause}" );
+		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} s LEFT JOIN {$insights_table} ci ON s.session_id = ci.session_id {$where_clause}" );
 
 		$sessions = $wpdb->get_results(
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				"SELECT * FROM {$table} {$where_clause} ORDER BY last_message_at DESC LIMIT %d OFFSET %d",
+				"SELECT s.*, ci.category AS ai_category FROM {$table} s LEFT JOIN {$insights_table} ci ON s.session_id = ci.session_id {$where_clause} ORDER BY s.last_message_at DESC LIMIT %d OFFSET %d",
 				$per_page,
 				$offset
 			),
@@ -433,6 +478,20 @@ final class Replyan_AI_DB {
 			}
 		}
 
+		// Build category color map from configured categories
+		$category_color_map = array();
+		if ( class_exists( 'Replyan_Conversation_Insights' ) ) {
+			$all_cats = Replyan_Conversation_Insights::get_categories();
+			foreach ( $all_cats as $cat ) {
+				if ( ! empty( $cat['name'] ) && ! empty( $cat['badge_color'] ) ) {
+					$category_color_map[ strtolower( trim( $cat['name'] ) ) ] = $cat['badge_color'];
+				}
+				if ( ! empty( $cat['id'] ) && ! empty( $cat['badge_color'] ) ) {
+					$category_color_map[ strtolower( trim( $cat['id'] ) ) ]   = $cat['badge_color'];
+				}
+			}
+		}
+
 		foreach ( $sessions as &$session ) {
 			$last_msg = $wpdb->get_var(
 				$wpdb->prepare(
@@ -444,6 +503,15 @@ final class Replyan_AI_DB {
 			$session['last_message'] = $last_msg ? wp_trim_words( $last_msg, 12, '...' ) : '';
 			$agent_id                = isset( $session['agent_id'] ) ? (int) $session['agent_id'] : 0;
 			$session['agent_name']   = isset( $agents_map[ $agent_id ] ) ? $agents_map[ $agent_id ] : '';
+
+			$ai_cat = ! empty( $session['ai_category'] ) ? trim( (string) $session['ai_category'] ) : '';
+			if ( '' !== $ai_cat ) {
+				$cat_key                      = strtolower( $ai_cat );
+				$session['ai_category_color'] = $category_color_map[ $cat_key ] ?? '#7c3aed';
+			} else {
+				$session['ai_category']       = null;
+				$session['ai_category_color'] = null;
+			}
 		}
 
 		return array(
@@ -648,6 +716,24 @@ final class Replyan_AI_DB {
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 			$wpdb->query( "ALTER TABLE {$table} ADD COLUMN improved_responses LONGTEXT DEFAULT NULL AFTER payment_info" );
 		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$enable_chat_col = $wpdb->get_row( "SHOW COLUMNS FROM {$table} LIKE 'enable_chat_history'" );
+		if ( ! $enable_chat_col ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$table} ADD COLUMN enable_chat_history TINYINT(1) NOT NULL DEFAULT 1 AFTER max_tokens" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$chat_limit_col = $wpdb->get_row( "SHOW COLUMNS FROM {$table} LIKE 'chat_history_limit'" );
+		if ( ! $chat_limit_col ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$table} ADD COLUMN chat_history_limit INT(11) NOT NULL DEFAULT 30 AFTER enable_chat_history" );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$smart_delay_col = $wpdb->get_row( "SHOW COLUMNS FROM {$table} LIKE 'smart_delay'" );
+		if ( ! $smart_delay_col ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( "ALTER TABLE {$table} ADD COLUMN smart_delay INT(11) NOT NULL DEFAULT 0 AFTER chat_history_limit" );
+		}
 
 		$agent_data = array(
 			'agent_name'  => sanitize_text_field( $data['agent_name'] ?? '' ),
@@ -673,8 +759,11 @@ final class Replyan_AI_DB {
 			'business_info'           => $business_info,
 			'payment_info'            => $payment_info,
 			'improved_responses'      => $improved_responses,
+			'enable_chat_history'     => isset( $data['enable_chat_history'] ) ? (int) (bool) $data['enable_chat_history'] : 1,
+			'chat_history_limit'      => isset( $data['chat_history_limit'] ) ? max( 10, min( 50, absint( $data['chat_history_limit'] ) ) ) : 30,
+			'smart_delay'             => isset( $data['smart_delay'] ) ? absint( $data['smart_delay'] ) : 0,
 		);
-		$format = array( '%s', '%s', '%s', '%s', '%s', '%f', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' );
+		$format = array( '%s', '%s', '%s', '%s', '%s', '%f', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%d' );
 
 		if ( ! empty( $data['id'] ) ) {
 			// Update existing agent

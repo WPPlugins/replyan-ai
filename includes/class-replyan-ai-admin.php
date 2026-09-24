@@ -26,6 +26,7 @@ final class Replyan_AI_Admin {
 		add_action( 'wp_ajax_replyan_ai_make_default', array( $this, 'make_default_agent' ) );
 		add_action( 'wp_ajax_replyan_ai_test_agent', array( $this, 'test_agent' ) );
 		add_action( 'wp_ajax_replyan_ai_upload_agent_avatar', array( $this, 'upload_agent_avatar' ) );
+		add_action( 'wp_ajax_replyan_ai_save_wizard_state', array( $this, 'save_wizard_state' ) );
 		add_action( 'admin_footer', array( $this, 'tutorial_menu_target_blank' ) );
 	}
 
@@ -206,6 +207,7 @@ final class Replyan_AI_Admin {
 				'has_leads'            => class_exists( 'Replyan_AI_Leads' ),
 				'has_forms'            => class_exists( 'Replyan_AI_Forms' ),
 				'has_conversation_insights' => class_exists( 'Replyan_Conversation_Insights' ),
+				'ai_categories'        => class_exists( 'Replyan_Conversation_Insights' ) ? Replyan_Conversation_Insights::get_categories() : array(),
 				'has_context_awareness' => class_exists( 'Replyan_AI_Context_Awareness' ),
 				'has_woocommerce'      => class_exists( 'WooCommerce' ),
 				'total_agents'         => count( Replyan_AI_DB::get_agents() ),
@@ -224,6 +226,7 @@ final class Replyan_AI_Admin {
 					'features' 		=> get_option( 'replyan_ai_license_features', array() ),
 					'expires_at' 	=> get_option( 'replyan_ai_license_expires_at', '' ) ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( get_option( 'replyan_ai_license_expires_at' ) ) ) : '',
 				),
+				'wizard_state'         => get_option( 'replyan_ai_wizard_state', array( 'is_dismissed' => false, 'manual_steps' => array() ) ),
 			)
 		);
 	}
@@ -255,6 +258,42 @@ final class Replyan_AI_Admin {
 				'openrouterApiKeySaved'=> '' !== trim( (string) ( $settings['openrouter_api_key'] ?? '' ) ),
 			)
 		);
+	}
+
+	public function save_wizard_state(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Unauthorized', 'replyan-ai' ) ), 403 );
+		}
+
+		check_ajax_referer( 'replyan_ai_admin_settings', 'nonce' );
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$raw_state = isset( $_POST['wizard_state'] ) ? wp_unslash( (string) $_POST['wizard_state'] ) : '';
+		$state     = json_decode( $raw_state, true );
+
+		if ( ! is_array( $state ) ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid wizard state.', 'replyan-ai' ) ), 400 );
+		}
+
+		$current = get_option( 'replyan_ai_wizard_state', array() );
+		if ( ! is_array( $current ) ) {
+			$current = array();
+		}
+
+		$sanitized_state = array(
+			'is_dismissed' => isset( $state['is_dismissed'] ) ? (bool) $state['is_dismissed'] : ( $current['is_dismissed'] ?? false ),
+			'manual_steps' => isset( $state['manual_steps'] ) && is_array( $state['manual_steps'] )
+				? array(
+					'step1' => ! empty( $state['manual_steps']['step1'] ),
+					'step2' => ! empty( $state['manual_steps']['step2'] ),
+					'step3' => ! empty( $state['manual_steps']['step3'] ),
+				)
+				: ( $current['manual_steps'] ?? array() ),
+		);
+
+		update_option( 'replyan_ai_wizard_state', $sanitized_state );
+
+		wp_send_json_success( array( 'wizard_state' => $sanitized_state ) );
 	}
 
 	public function render_page(): void {
@@ -474,11 +513,16 @@ final class Replyan_AI_Admin {
 	}
 
 	public function rest_get_sessions( WP_REST_Request $request ) {
-		$page          = absint( $request->get_param( 'page' ) ?: 1 );
-		$per_page      = absint( $request->get_param( 'per_page' ) ?: 10 );
-		$source_filter = sanitize_text_field( wp_unslash( $request->get_param( 'source_filter' ) ?? 'all' ) );
-		$agent_filter  = sanitize_text_field( wp_unslash( $request->get_param( 'agent_filter' ) ?? 'all' ) );
-		$data          = Replyan_AI_DB::get_sessions( $page, $per_page, $source_filter, $agent_filter );
+		$page            = absint( $request->get_param( 'page' ) ?: 1 );
+		$per_page        = absint( $request->get_param( 'per_page' ) ?: 10 );
+		$source_filter   = sanitize_text_field( wp_unslash( $request->get_param( 'source_filter' ) ?? 'all' ) );
+		$agent_filter    = sanitize_text_field( wp_unslash( $request->get_param( 'agent_filter' ) ?? 'all' ) );
+		$category_filter = sanitize_text_field( wp_unslash( $request->get_param( 'category_filter' ) ?? 'all' ) );
+		$data            = Replyan_AI_DB::get_sessions( $page, $per_page, $source_filter, $agent_filter, $category_filter );
+
+		if ( class_exists( 'Replyan_Conversation_Insights' ) ) {
+			$data['categories'] = Replyan_Conversation_Insights::get_categories();
+		}
 
 		return rest_ensure_response( array(
 			'success' => true,
@@ -658,6 +702,10 @@ final class Replyan_AI_Admin {
 		$max_tokens = isset( $_POST['max_tokens'] ) ? absint( wp_unslash( $_POST['max_tokens'] ) ) : 1000;
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$history_raw = isset( $_POST['history'] ) ? json_decode( wp_unslash( (string) $_POST['history'] ), true ) : array();
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+		$enable_chat_history = isset( $_POST['enable_chat_history'] ) ? (bool) (int) wp_unslash( $_POST['enable_chat_history'] ) : true;
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+		$chat_history_limit = isset( $_POST['chat_history_limit'] ) ? max( 10, min( 50, absint( wp_unslash( $_POST['chat_history_limit'] ) ) ) ) : 30;
 
 		if ( '' === trim( $message ) ) {
 			wp_send_json_error( array( 'message' => __( 'Message cannot be empty.', 'replyan-ai' ) ), 400 );
@@ -715,8 +763,9 @@ final class Replyan_AI_Admin {
 
 		// sanitize history manually for test
 		$history = array();
-		if ( is_array( $history_raw ) ) {
-			foreach ( $history_raw as $msg ) {
+		if ( $enable_chat_history && is_array( $history_raw ) ) {
+			$sliced_history = array_slice( $history_raw, -$chat_history_limit );
+			foreach ( $sliced_history as $msg ) {
 				if ( isset( $msg['role'], $msg['content'] ) && in_array( $msg['role'], array( 'user', 'assistant' ), true ) ) {
 					$history[] = array(
 						'role'    => $msg['role'],

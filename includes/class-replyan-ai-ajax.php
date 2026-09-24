@@ -63,7 +63,6 @@ final class Replyan_AI_Ajax {
 		$source     = sanitize_text_field( wp_unslash( $request->get_param( 'source' ) ?? 'default' ) );
 		$page_title = sanitize_text_field( wp_unslash( $request->get_param( 'page_title' ) ?? '' ) );
 		$page_url   = esc_url_raw( wp_unslash( $request->get_param( 'page_url' ) ?? '' ) );
-		$history    = $this->sanitize_history( $request->get_param( 'history' ) ?? array() );
 
 		if ( ! $this->verify_session_ownership( $session_id, true ) ) {
 			return new WP_Error( 'rest_forbidden', __( 'Unauthorized session.', 'replyan-ai' ), array( 'status' => 403 ) );
@@ -87,6 +86,7 @@ final class Replyan_AI_Ajax {
 		}
 
 		$agent_id = (int) ( $request->get_param( 'agent_id' ) ?? 0 );
+		$agent    = null;
 
 		if ( empty( $settings['skip_agent_fetch'] ) ) {
 			global $wpdb;
@@ -94,16 +94,15 @@ final class Replyan_AI_Ajax {
 			$default_agent_id = ! empty( $settings['default_agent_id'] ) ? (int) $settings['default_agent_id'] : 0;
 			
 			$agent_id_to_fetch = $agent_id ?: $default_agent_id;
-			$agent = null;
 
 			if ( $agent_id_to_fetch ) {
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-				$agent = $wpdb->get_row( $wpdb->prepare( "SELECT id FROM {$table} WHERE id = %d", $agent_id_to_fetch ), ARRAY_A );
+				$agent = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $agent_id_to_fetch ), ARRAY_A );
 			}
 			
 			if ( ! $agent ) {
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-				$agent = $wpdb->get_row( "SELECT id FROM {$table} ORDER BY created_at DESC LIMIT 1", ARRAY_A );
+				$agent = $wpdb->get_row( "SELECT * FROM {$table} ORDER BY created_at DESC LIMIT 1", ARRAY_A );
 			}
 			
 			if ( $agent ) {
@@ -111,10 +110,28 @@ final class Replyan_AI_Ajax {
 			}
 		}
 
+		$enable_chat_history = isset( $agent['enable_chat_history'] ) ? (bool) (int) $agent['enable_chat_history'] : true;
+		$chat_history_limit  = isset( $agent['chat_history_limit'] ) ? max( 10, min( 50, (int) $agent['chat_history_limit'] ) ) : 30;
+		$smart_delay         = isset( $agent['smart_delay'] ) ? (int) $agent['smart_delay'] : 0;
+
+		$history = $enable_chat_history
+			? $this->sanitize_history( $request->get_param( 'history' ) ?? array(), $message, $chat_history_limit )
+			: array();
+
 		// Ensure session and save user message immediately
 		Replyan_AI_DB::ensure_session( $session_id, $source, $page_title, $page_url, $ownership_token_hash, $agent_id );
 		Replyan_AI_DB::save_message( $session_id, 'user', $message );
 		Replyan_AI_DB::increment_unread( $session_id, 'admin' );
+
+		// Fallback to database history if frontend history is empty (e.g. user refreshed or switched tabs)
+		if ( $enable_chat_history && empty( $history ) && ! empty( $session_id ) ) {
+			$db_messages = Replyan_AI_DB::get_messages( $session_id );
+			if ( ! empty( $db_messages ) ) {
+				// Current user message was just saved above, exclude it from history
+				$prior   = array_slice( $db_messages, 0, -1 );
+				$history = $this->sanitize_history( $prior, $message, $chat_history_limit );
+			}
+		}
 
 		// Allow premium agent takeover module to intercept
 		$is_intercepted = apply_filters( 'replyan_ai_intercept_message', false, $session_id );
@@ -134,6 +151,28 @@ final class Replyan_AI_Ajax {
 			) );
 		}
 
+		// Query SaaS decision engine for real-time intent routing
+		if ( class_exists( 'Replyan_AI_Intent_Engine' ) ) {
+			$immediate_decision = Replyan_AI_Intent_Engine::instance()->route_decision( $message, $session_id, $agent_id, $history );
+			if ( ! empty( $immediate_decision['reply'] ) ) {
+				$reply = $immediate_decision['reply'];
+
+				if ( '' !== $session_id ) {
+					Replyan_AI_DB::save_message( $session_id, 'assistant', $reply );
+					do_action( 'replyan_ai_after_response', $session_id );
+				}
+
+				return rest_ensure_response( array(
+					'success' => true,
+					'data'    => array(
+						'reply'       => wp_kses_post( $reply ),
+						'is_manual'   => false,
+						'smart_delay' => $smart_delay,
+					),
+				) );
+			}
+		}
+
 		$response = $this->send_to_provider( $settings, $message, $history, $session_id, $agent_id );
 
 		if ( is_wp_error( $response ) ) {
@@ -146,9 +185,11 @@ final class Replyan_AI_Ajax {
 		}
 
 		$context = array(
-			'settings' => $settings,
-			'message'  => $message,
-			'history'  => $history,
+			'settings'    => $settings,
+			'message'     => $message,
+			'history'     => $history,
+			'agent_id'    => $agent_id,
+			'smart_delay' => $smart_delay,
 		);
 
 		return $this->send_provider_response( $response, $session_id, $context );
@@ -284,8 +325,9 @@ final class Replyan_AI_Ajax {
 		return rest_ensure_response( array(
 			'success' => true,
 			'data'    => array(
-				'reply'     => wp_kses_post( $reply ),
-				'is_manual' => false,
+				'reply'       => wp_kses_post( $reply ),
+				'is_manual'   => false,
+				'smart_delay' => (int) ( $context['smart_delay'] ?? 0 ),
 			)
 		) );
 	}
@@ -358,7 +400,7 @@ final class Replyan_AI_Ajax {
 		) );
 	}
 
-	private function sanitize_history( $history ): array {
+	private function sanitize_history( $history, string $current_message = '', int $max_messages = 30 ): array {
 		if ( is_string( $history ) ) {
 			$decoded = json_decode( wp_unslash( $history ), true );
 			$history = is_array( $decoded ) ? $decoded : array();
@@ -368,11 +410,11 @@ final class Replyan_AI_Ajax {
 			return array();
 		}
 
-		$clean = array();
-		$total_chars = 0;
-		$max_chars = 3000;
-		$max_single = 1000;
-		$max_messages = 8;
+		$clean        = array();
+		$total_chars  = 0;
+		$max_chars    = 20000;
+		$max_single   = 1200;
+		$max_messages = max( 10, min( 50, $max_messages ) );
 		
 		// Start from the newest message (end of array)
 		$history = array_reverse( $history );
@@ -396,7 +438,7 @@ final class Replyan_AI_Ajax {
 				continue;
 			}
 			
-			// Truncate any single message that exceeds 1,000 characters
+			// Truncate any single message that exceeds limit
 			if ( mb_strlen( $content ) > $max_single ) {
 				$content = mb_substr( $content, 0, $max_single ) . '...';
 			}
@@ -415,6 +457,14 @@ final class Replyan_AI_Ajax {
 				'role'    => $role,
 				'content' => $content,
 			) );
+		}
+
+		// Prevent duplicating current user message if frontend passed it at the end of history
+		if ( ! empty( $clean ) && '' !== trim( $current_message ) ) {
+			$last = end( $clean );
+			if ( 'user' === ( $last['role'] ?? '' ) && trim( $last['content'] ?? '' ) === trim( $current_message ) ) {
+				array_pop( $clean );
+			}
 		}
 
 		return $clean;

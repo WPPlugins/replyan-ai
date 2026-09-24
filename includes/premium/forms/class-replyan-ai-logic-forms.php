@@ -788,6 +788,12 @@ class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 
 	public function add_rewrite_rules(): void {
 		add_rewrite_rule( '^rai/([^/]+)/([^/]+)/?', 'index.php?replyan_ai_form=$matches[1]&replyan_ai_session=$matches[2]', 'top' );
+
+		// Self-healing: if rewrite rules were never flushed for rai, flush once automatically
+		$rules = get_option( 'rewrite_rules' );
+		if ( is_array( $rules ) && ! isset( $rules['^rai/([^/]+)/([^/]+)/?'] ) ) {
+			flush_rewrite_rules( false );
+		}
 	}
 
 	public function add_query_vars( array $vars ): array {

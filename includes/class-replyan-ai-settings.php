@@ -35,7 +35,8 @@ final class Replyan_AI_Settings {
 			'max_tokens'       => '500',
 			'position'         => 'bottom-right',
 			'primary_color'    => '#2563eb',
-			'auto_open'        => '0',
+			'auto_open'          => '0',
+			'auto_open_behavior' => 'once_per_session',
 			'display_mode'     => 'floating',
 			'settings_version' => '2',
 			'default_agent_id' => 0,
@@ -105,7 +106,10 @@ final class Replyan_AI_Settings {
 		$output   = array();
 
 		$output['enabled']      = isset( $input['enabled'] ) ? ( empty( $input['enabled'] ) ? '0' : '1' ) : ( $current['enabled'] ?? '1' );
-		$output['auto_open']    = isset( $input['auto_open'] ) ? ( empty( $input['auto_open'] ) ? '0' : '1' ) : ( $current['auto_open'] ?? '0' );
+		$output['auto_open']          = isset( $input['auto_open'] ) ? ( empty( $input['auto_open'] ) ? '0' : '1' ) : ( $current['auto_open'] ?? '0' );
+		$output['auto_open_behavior'] = isset( $input['auto_open_behavior'] ) && in_array( $input['auto_open_behavior'], array( 'once_per_session', 'always' ), true )
+			? $input['auto_open_behavior']
+			: ( $current['auto_open_behavior'] ?? $defaults['auto_open_behavior'] );
 		$output['display_mode'] = isset( $input['display_mode'] ) && in_array( $input['display_mode'], array( 'floating', 'shortcode' ), true )
 			? $input['display_mode']
 			: ( $current['display_mode'] ?? $defaults['display_mode'] );

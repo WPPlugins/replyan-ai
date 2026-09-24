@@ -57,17 +57,39 @@ final class Replyan_AI_Context_Awareness {
 		$table = $wpdb->prefix . 'replyan_ai_knowledge_chunks';
 
 		// If knowledge chunks table is empty (e.g. on fresh install before sync), skip context retrieval immediately
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$has_chunks = $wpdb->get_var( "SELECT 1 FROM {$table} LIMIT 1" );
-		if ( ! $has_chunks ) {
+		static $has_chunks_cache = null;
+		if ( null === $has_chunks_cache ) {
+			$cached = wp_cache_get( 'replyan_ai_has_chunks', 'replyan_ai' );
+			if ( false !== $cached ) {
+				$has_chunks_cache = (bool) $cached;
+			} else {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$has_chunks_cache = (bool) $wpdb->get_var( "SELECT 1 FROM {$table} LIMIT 1" );
+				wp_cache_set( 'replyan_ai_has_chunks', $has_chunks_cache, 'replyan_ai', 300 );
+			}
+		}
+
+		if ( ! $has_chunks_cache ) {
 			return $prompt;
 		}
 
 		$settings = Replyan_AI_Settings::get();
 
-		// 1. Conversational Query Expansion for short follow-up messages
+		// Check SaaS decision intent signals for smart optimization
+		$current_decision = class_exists( 'Replyan_AI_Intent_Engine' )
+			? Replyan_AI_Intent_Engine::instance()->get_current_decision()
+			: null;
+
+		$intents         = (array) ( $current_decision['intents'] ?? array() );
+		$primary_intent  = $current_decision['intent'] ?? '';
+		$has_multi       = ! empty( $current_decision['hasMultipleIntents'] );
+		$is_store_intent = in_array( 'woocommerce', $intents, true );
+		$is_rag_intent   = in_array( 'rag', $intents, true );
+
+		// 1. Conversational Query Expansion for short follow-up messages (multibyte-safe)
 		$search_query = $message;
-		if ( ! empty( $session_id ) && str_word_count( $message ) <= 7 ) {
+		$word_count   = count( preg_split( '/\s+/u', trim( $message ), -1, PREG_SPLIT_NO_EMPTY ) );
+		if ( ! empty( $session_id ) && $word_count <= 7 ) {
 			$recent_messages = Replyan_AI_DB::get_messages( $session_id );
 			if ( ! empty( $recent_messages ) ) {
 				$user_messages = array();
@@ -89,22 +111,29 @@ final class Replyan_AI_Context_Awareness {
 			}
 		}
 
+		// Performance optimization: If SaaS has confirmed this turn is purely casual/general chit-chat
+		// (without RAG, without WooCommerce, and not multi-intent), skip the heavy embedding API call.
+		$skip_embeddings = ! empty( $current_decision ) && ! $has_multi && ! $is_rag_intent && ! $is_store_intent && ( 'general' === $primary_intent );
+
 		// 2. Vector Search
 		$vector_chunks = array();
-		try {
-			$embedding_service = new Replyan_AI_Embedding_Service( $settings );
-			$query_embedding   = $embedding_service->generate( $search_query );
+		if ( ! $skip_embeddings ) {
+			try {
+				$embedding_service = new Replyan_AI_Embedding_Service( $settings );
+				$query_embedding   = $embedding_service->generate( $search_query );
 
-			if ( ! is_wp_error( $query_embedding ) && ! empty( $query_embedding ) && is_array( $query_embedding ) ) {
-				$vector_storage = new Replyan_AI_Vector_Storage();
-				$vector_chunks  = $vector_storage->search_similar_chunks( $query_embedding, 5, $agent_id );
+				if ( ! is_wp_error( $query_embedding ) && ! empty( $query_embedding ) && is_array( $query_embedding ) ) {
+					$vector_storage = new Replyan_AI_Vector_Storage();
+					$vector_chunks  = $vector_storage->search_similar_chunks( $query_embedding, 5, $agent_id );
+				}
+			} catch ( Throwable $e ) {
+				// Fail gracefully if embedding service encounters API or provider error
 			}
-		} catch ( Throwable $e ) {
-			// Fail gracefully if embedding service encounters API or provider error
 		}
 
 		// 3. Keyword / Numeric Exact Match Search (Hybrid Search with Weighted Ranking)
 		$keyword_chunks = array();
+		$is_store_query = $is_store_intent;
 
 		// Detect common business intent queries (Location/Office, Contact Info, Business Hours)
 		$is_location_query = (bool) (
@@ -112,17 +141,23 @@ final class Replyan_AI_Context_Awareness {
 			preg_match( '/\bwhere\s+(are\s+you|is\s+it|are\s+we)\s+located\b/i', $search_query ) ||
 			preg_match( '/\b(what\s+is|what\'s|tell\s+me|give\s+me|know)\b.*?\b(your|the)\b.*?\b(address|location|office|clinic)\b/i', $search_query ) ||
 			preg_match( '/\b(your\s+(address|office|clinic|location|headquarters|hq)|office\s+address|clinic\s+address|physical\s+address)\b/i', $search_query ) ||
-			preg_match( '/\b(directions\s+to|how\s+to\s+(get\s+to|visit|reach))\b.*?\b(you|your|office|clinic|store)\b/i', $search_query )
+			preg_match( '/\b(directions\s+to|how\s+to\s+(get\s+to|visit|reach))\b.*?\b(you|your|office|clinic|store)\b/i', $search_query ) ||
+			preg_match( '/\b(saan|nasaan)\b.*?\b(opisina|klinika|clinic|office|tindahan|store|lokasyon|address)\b/iu', $search_query ) ||
+			preg_match( '/\b(donde|d\xc3\xb3nde)\b.*?\b(ubicad|oficina|tienda|direccion|direcci\xc3\xb3n)\b/iu', $search_query )
 		);
 
 		$is_contact_query = (bool) (
 			preg_match( '/\b(how\s+to\s+contact|how\s+can\s+i\s+(contact|reach|call)|contact\s+(you|us|info|details)|get\s+in\s+touch)\b/i', $search_query ) ||
-			preg_match( '/\b(your\s+(phone|telephone|mobile|email|contact)|what\s+is\s+(your|the)\s+(phone|number|email))\b/i', $search_query )
+			preg_match( '/\b(your\s+(phone|telephone|mobile|email|contact)|what\s+is\s+(your|the)\s+(phone|number|email))\b/i', $search_query ) ||
+			preg_match( '/\b(paano\s+(makontak|tawagan|i-contact)|numero\s+ng\s+telepono|kontak|telepono)\b/iu', $search_query ) ||
+			preg_match( '/\b(como\s+contactar|numero\s+de\s+telefono|correo)\b/iu', $search_query )
 		);
 
 		$is_hours_query = (bool) (
 			preg_match( '/\b(what\s+are\s+your\s+hours|when\s+(are\s+you|do\s+you)\s+open|opening\s+hours|business\s+hours|clinic\s+hours|office\s+hours|operating\s+hours|closing\s+time)\b/i', $search_query ) ||
-			preg_match( '/\b(are\s+you\s+open|what\s+time\s+do\s+you\s+(open|close))\b/i', $search_query )
+			preg_match( '/\b(are\s+you\s+open|what\s+time\s+do\s+you\s+(open|close))\b/i', $search_query ) ||
+			preg_match( '/\b(anong\s+oras\s+(kayo\s+)?(bukas|sarado)|oras\s+ng\s+(opisina|klinika|tindahan))\b/iu', $search_query ) ||
+			preg_match( '/\b(horario|a\s+que\s+hora\s+(abren|cierran))\b/iu', $search_query )
 		);
 
 		// Extract numeric tokens (Zip codes, IDs, prices - e.g. 19107, 90210)
@@ -131,9 +166,9 @@ final class Replyan_AI_Context_Awareness {
 			$numeric_tokens = array_unique( $num_matches[0] );
 		}
 
-		// Extract alphabetic words
+		// Extract alphabetic words (multibyte/accent safe)
 		$valid_words = array();
-		if ( preg_match_all( '/\b[a-zA-Z]{3,}\b/', $search_query, $word_matches ) ) {
+		if ( preg_match_all( '/\b[a-zA-Z\x{00C0}-\x{017F}]{3,}\b/u', $search_query, $word_matches ) ) {
 			$raw_words  = array_unique( $word_matches[0] );
 			$stop_words = array(
 				// Common conversational stopwords
@@ -149,7 +184,7 @@ final class Replyan_AI_Context_Awareness {
 			);
 
 			foreach ( $raw_words as $w ) {
-				$w_lower = strtolower( $w );
+				$w_lower = function_exists( 'mb_strtolower' ) ? mb_strtolower( $w, 'UTF-8' ) : strtolower( $w );
 				if ( ! in_array( $w_lower, $stop_words, true ) ) {
 					$valid_words[] = $w_lower;
 				}
@@ -202,6 +237,12 @@ final class Replyan_AI_Context_Awareness {
 				$score_params[] = '%Contact%';
 				$score_params[] = '%Location%';
 				$score_params[] = '%About%';
+			}
+
+			// Boost WooCommerce product chunks when store inquiry intent is detected
+			if ( $is_store_query ) {
+				$score_parts[]  = '(CASE WHEN post_type = %s THEN 8 ELSE 0 END)';
+				$score_params[] = 'product';
 			}
 
 			// Specific word tokens (title match = 4 pts, content match = 1.5 pts)

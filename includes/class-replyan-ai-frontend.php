@@ -63,7 +63,11 @@ final class Replyan_AI_Frontend {
 				'agentAvatar'     => $agent_avatar,
 				'heroBgImage'     => $hero_bg_image,
 				'socialLinks'     => ! empty( $default_agent['social_links'] ) ? $default_agent['social_links'] : '',
-				'autoOpen'        => '1' === $settings['auto_open'],
+				'enableChatHistory' => ! empty( $default_agent ) ? (bool) ( $default_agent['enable_chat_history'] ?? 1 ) : true,
+				'chatHistoryLimit'  => ! empty( $default_agent ) ? (int) ( $default_agent['chat_history_limit'] ?? 30 ) : 30,
+				'smartDelay'        => ! empty( $default_agent ) ? (int) ( $default_agent['smart_delay'] ?? 0 ) : 0,
+				'autoOpen'         => '1' === $settings['auto_open'],
+				'autoOpenBehavior' => $settings['auto_open_behavior'] ?? 'once_per_session',
 				'enableUserSound' => '1' === $settings['enable_user_sound'],
 				'userSoundFile'   => $settings['user_sound_file'],
 				'pluginUrl'       => REPLYAN_AI_URL,
@@ -140,6 +144,9 @@ final class Replyan_AI_Frontend {
 		$welcome_message = ! empty( $active_agent['welcome_message'] ) ? $active_agent['welcome_message'] : ( $settings['welcome_message'] ?? "Hi there \u{1F44B}\nHow can we help you?" );
 		$placeholder     = ! empty( $active_agent['placeholder'] ) ? $active_agent['placeholder'] : ( $settings['placeholder'] ?? 'Type your question...' );
 		$hero_bg_image   = ! empty( $active_agent['hero_bg_image'] ) ? $active_agent['hero_bg_image'] : '';
+		$enable_chat_history = ! empty( $active_agent ) ? (int) ( $active_agent['enable_chat_history'] ?? 1 ) : 1;
+		$chat_history_limit  = ! empty( $active_agent ) ? (int) ( $active_agent['chat_history_limit'] ?? 30 ) : 30;
+		$smart_delay         = ! empty( $active_agent ) ? (int) ( $active_agent['smart_delay'] ?? 0 ) : 0;
 
 		ob_start();
 		$display_mode = false !== strpos( $classes, 'replyan-ai-inline' ) ? 'inline' : 'floating';
@@ -152,11 +159,14 @@ final class Replyan_AI_Frontend {
 			data-title="<?php echo esc_attr( $chat_title ); ?>"
 			data-welcome-message="<?php echo esc_attr( $welcome_message ); ?>"
 			data-placeholder="<?php echo esc_attr( $placeholder ); ?>"
-			data-agent="<?php echo esc_attr( $agent_id ); ?>"
+			data-agent="<?php echo esc_attr( ! empty( $active_agent['id'] ) ? $active_agent['id'] : $agent_id ); ?>"
 			data-avatar="<?php echo esc_attr( $agent_avatar ); ?>"
 			data-hero-bg="<?php echo esc_url( $hero_bg_image ); ?>"
 			data-theme-color="<?php echo esc_attr( $theme_color ); ?>"
 			data-social-links="<?php echo esc_attr( $social_links ); ?>"
+			data-enable-chat-history="<?php echo esc_attr( $enable_chat_history ); ?>"
+			data-chat-history-limit="<?php echo esc_attr( $chat_history_limit ); ?>"
+			data-smart-delay="<?php echo esc_attr( $smart_delay ); ?>"
 		></div>
 		<?php
 		return (string) ob_get_clean();

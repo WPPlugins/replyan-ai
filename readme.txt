@@ -2,9 +2,9 @@
 Contributors: aninostephen
 Tags: ai chatbot, chatbot, ai assistant, customer support, live chat
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.1.2
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -197,6 +197,16 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+
+= 1.2.1 (September 25, 2026) =
+* Added: Interactive Setup Wizard onboarding guide to assist new users in connecting API keys, creating agents, and launching the chatbot.
+* Added: AI Categories badge display and one-click carousel filter in the Live Chat inbox.
+* Added: AI Categories customization in General Settings with custom category creation and color picker support.
+* Added: AI Conversation Insights drawer with automated purpose detection, summary, sentiment, and emotion analysis.
+* Added: Pro Dashboard Analytics featuring side-by-side AI Category Volume and Customer Sentiment charts.
+* Added: Agent > Settings > Enable Chat History - Allows AI agents to remember recent messages for better context awareness.
+* Added: Agent > Settings > Smart Delay - Configurable response delay to make AI interactions feel more human and natural.
+* Enhanced: AI intent detection and decision routing for dynamic lead forms and automated actions.
 
 = 1.2.0 (September 17, 2026) =
 * Added: Document and PDF upload support in the Agent Knowledge Base tab.

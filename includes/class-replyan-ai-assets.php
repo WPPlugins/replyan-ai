@@ -72,22 +72,26 @@ final class Replyan_AI_Assets {
 			if ( ! empty( $item['css'] ) && is_array( $item['css'] ) ) {
 				foreach ( $item['css'] as $index => $css_file ) {
 					$css_handle = 0 === $index ? $handle : "{$handle}-{$index}";
+					$css_path   = REPLYAN_AI_DIR . 'dist/' . $css_file;
+					$css_ver    = file_exists( $css_path ) ? (string) filemtime( $css_path ) : ( defined( 'REPLYAN_AI_VERSION' ) ? REPLYAN_AI_VERSION : '1.0.0' );
 					wp_enqueue_style(
 						$css_handle,
 						REPLYAN_AI_URL . 'dist/' . $css_file,
 						array(),
-						null
+						$css_ver
 					);
 				}
 			}
 
 			// Enqueue main JS entry file
 			if ( ! empty( $item['file'] ) ) {
+				$js_path = REPLYAN_AI_DIR . 'dist/' . $item['file'];
+				$js_ver  = file_exists( $js_path ) ? (string) filemtime( $js_path ) : ( defined( 'REPLYAN_AI_VERSION' ) ? REPLYAN_AI_VERSION : '1.0.0' );
 				wp_enqueue_script(
 					$handle,
 					REPLYAN_AI_URL . 'dist/' . $item['file'],
 					$deps,
-					null,
+					$js_ver,
 					$in_footer
 				);
 				wp_script_add_data( $handle, 'type', 'module' );
