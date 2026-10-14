@@ -4,7 +4,7 @@ Tags: ai chatbot, chatbot, ai assistant, customer support, live chat
 Requires at least: 6.0
 Tested up to: 7.1.2
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -67,6 +67,7 @@ Connect your own OpenAI, Claude, Gemini, or OpenRouter API keys. You're never lo
 * ⚡ Easy Setup & Configuration
 * 🔒 Bring Your Own AI Provider & API Keys
 * 🌐 Supports the Latest AI Models
+* 📧 Marketing features (Mailchimp Email Sync)
 
 Learn how to set up Replyan AI, connect your AI provider, create an AI agent, and test the chatbot widget.
 
@@ -197,6 +198,12 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+
+= 1.2.2 (October 14, 2026) =
+* Added: Marketing tab with Mailchimp integration — automatically sync subscriber emails collected via the chat widget directly to your Mailchimp audience.
+* Added: Pro Plan perk — the Replyan AI branding badge is now automatically removed from the chat widget for all Pro plan subscribers.
+* Enhanced: AI intent detection for dynamic lead forms, enabling smarter and more accurate AI agent responses based on user input context.
+* Enhanced: AI intent detection for WooCommerce interactions, delivering more precise and context-aware AI agent responses for product and order inquiries.
 
 = 1.2.1 (September 25, 2026) =
 * Added: Interactive Setup Wizard onboarding guide to assist new users in connecting API keys, creating agents, and launching the chatbot.

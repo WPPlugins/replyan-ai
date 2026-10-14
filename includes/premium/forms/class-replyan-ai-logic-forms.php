@@ -630,6 +630,21 @@ class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
 		$fields = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$fields_table} WHERE form_id = %d ORDER BY sort_order ASC", $form['id'] ), ARRAY_A );
 
+		if ( $fields ) {
+			foreach ( $fields as &$field_item ) {
+				if ( ! empty( $field_item['options'] ) && is_string( $field_item['options'] ) ) {
+					$decoded_opts = json_decode( $field_item['options'], true );
+					if ( null !== $decoded_opts ) {
+						$field_item['options'] = $decoded_opts;
+					}
+				}
+			}
+		}
+
+		if ( $form && class_exists( 'Replyan_AI_Form_Settings' ) ) {
+			$form['settings'] = Replyan_AI_Form_Settings::get_settings( (int) $form['id'] );
+		}
+
 		wp_send_json_success( array(
 			'form'   => $form,
 			'fields' => $fields,
@@ -690,12 +705,102 @@ class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 			'updated_at' => current_time( 'mysql' ),
 		) );
 
+		// Dispatch lead to SaaS Marketing Sync Engine (Mailchimp)
+		$this->dispatch_marketing_lead( $form_id, $decoded_values );
+
 		// Return the configured success message
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$form = $wpdb->get_row( $wpdb->prepare( "SELECT success_message FROM {$wpdb->prefix}replyan_forms WHERE id = %d", $form_id ) );
 		$msg  = ! empty( $form->success_message ) ? $form->success_message : 'Form submitted successfully.';
 
 		wp_send_json_success( array( 'message' => $msg ) );
+	}
+
+	/**
+	 * Dispatch submitted form lead to SaaS Marketing & Integrations Engine.
+	 */
+	private function dispatch_marketing_lead( int $form_id, array $values ): void {
+		global $wpdb;
+		$fields_table = $wpdb->prefix . 'replyan_form_fields';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$fields = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$fields_table} WHERE form_id = %d", $form_id ), ARRAY_A );
+
+		if ( empty( $fields ) ) {
+			return;
+		}
+
+		$email_field = null;
+		foreach ( $fields as $field ) {
+			if ( 'email' === $field['type'] && ! empty( $values[ $field['field_key'] ] ) ) {
+				$email_field = $field;
+				break;
+			}
+		}
+
+		if ( ! $email_field ) {
+			return;
+		}
+
+		$email = sanitize_email( $values[ $email_field['field_key'] ] );
+		if ( ! is_email( $email ) ) {
+			return;
+		}
+
+		$options       = ! empty( $email_field['options'] ) ? ( is_array( $email_field['options'] ) ? $email_field['options'] : json_decode( $email_field['options'], true ) ) : array();
+		$mailchimp_tag = ! empty( $options['mailchimp_tag'] ) ? sanitize_text_field( $options['mailchimp_tag'] ) : '';
+
+		// Consent evaluation
+		$consent_key = $email_field['field_key'] . '_consent';
+		$is_consent  = false;
+		if ( ! empty( $values[ $consent_key ] ) || ! empty( $values['is_consent'] ) ) {
+			$is_consent = true;
+		} elseif ( isset( $options['ask_consent'] ) && false === $options['ask_consent'] ) {
+			$is_consent = true;
+		}
+
+		// Extract name & phone if available in form values
+		$first_name = '';
+		$last_name  = '';
+		$phone      = '';
+
+		foreach ( $values as $key => $val ) {
+			$clean_key = strtolower( (string) $key );
+			$val_str   = sanitize_text_field( (string) $val );
+
+			if ( in_array( $clean_key, array( 'first_name', 'fname', 'first' ), true ) ) {
+				$first_name = $val_str;
+			} elseif ( in_array( $clean_key, array( 'last_name', 'lname', 'last' ), true ) ) {
+				$last_name = $val_str;
+			} elseif ( in_array( $clean_key, array( 'name', 'full_name' ), true ) && empty( $first_name ) ) {
+				$parts      = explode( ' ', $val_str, 2 );
+				$first_name = $parts[0] ?? '';
+				$last_name  = $parts[1] ?? '';
+			} elseif ( in_array( $clean_key, array( 'phone', 'tel', 'mobile' ), true ) ) {
+				$phone = $val_str;
+			}
+		}
+
+		$saas_url = defined( 'REPLYAN_AI_SAAS_URL' ) ? rtrim( REPLYAN_AI_SAAS_URL, '/' ) : 'http://localhost:3000';
+		$payload  = array(
+			'email'       => $email,
+			'firstName'   => $first_name,
+			'lastName'    => $last_name,
+			'phone'       => $phone,
+			'tagIds'      => ! empty( $mailchimp_tag ) ? array( $mailchimp_tag ) : array( 'Chatbot Form Leads' ),
+			'isConsent'   => $is_consent,
+			'site_url'    => site_url(),
+			'license_key' => get_option( 'replyan_ai_license_key', '' ),
+		);
+
+		wp_remote_post(
+			"{$saas_url}/api/marketing/subscribers",
+			array(
+				'timeout'   => 15,
+				'sslverify' => apply_filters( 'https_ssl_verify', false ),
+				'headers'   => array( 'Content-Type' => 'application/json' ),
+				'body'      => wp_json_encode( $payload ),
+			)
+		);
 	}
 
 	/**
@@ -788,10 +893,11 @@ class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 
 	public function add_rewrite_rules(): void {
 		add_rewrite_rule( '^rai/([^/]+)/([^/]+)/?', 'index.php?replyan_ai_form=$matches[1]&replyan_ai_session=$matches[2]', 'top' );
+		add_rewrite_rule( '^rai/([^/]+)/?', 'index.php?replyan_ai_form=$matches[1]&replyan_ai_session=preview', 'top' );
 
 		// Self-healing: if rewrite rules were never flushed for rai, flush once automatically
 		$rules = get_option( 'rewrite_rules' );
-		if ( is_array( $rules ) && ! isset( $rules['^rai/([^/]+)/([^/]+)/?'] ) ) {
+		if ( is_array( $rules ) && ! isset( $rules['^rai/([^/]+)/?'] ) ) {
 			flush_rewrite_rules( false );
 		}
 	}
@@ -897,24 +1003,44 @@ class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 	public function render_standalone_form(): void {
 		$form_slug  = get_query_var( 'replyan_ai_form' );
 		$session_id = get_query_var( 'replyan_ai_session' );
+		if ( empty( $session_id ) ) {
+			$session_id = 'preview';
+		}
 
 		if ( $form_slug ) {
-			$settings = Replyan_AI_Settings::get();
+			global $wpdb;
+			$forms_table = $wpdb->prefix . 'replyan_forms';
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$form_row = $wpdb->get_row( $wpdb->prepare( "SELECT id, name FROM {$forms_table} WHERE slug = %s", $form_slug ) );
+
+			$design_settings = array();
+			if ( $form_row && class_exists( 'Replyan_AI_Form_Settings' ) ) {
+				$form_settings   = Replyan_AI_Form_Settings::get_settings( (int) $form_row->id );
+				$design_settings = $form_settings['design'] ?? array();
+			}
+
+			$settings         = Replyan_AI_Settings::get();
+			$primary_color    = ! empty( $design_settings['primary_color'] ) ? $design_settings['primary_color'] : ( $settings['primary_color'] ?? '#2563eb' );
+			$background_color = ! empty( $design_settings['background_color'] ) ? $design_settings['background_color'] : '#f8fafc';
+			$layout_type      = $design_settings['layout_type'] ?? 'centered';
+			$is_split_layout  = in_array( $layout_type, array( 'split_left', 'split_right' ), true );
+			$max_width        = $is_split_layout ? '1120px' : ( 'top_banner' === $layout_type ? '680px' : '620px' );
+			$page_title       = $form_row ? $form_row->name : __( 'Form', 'replyan-ai' );
 			?>
 			<!DOCTYPE html>
 			<html <?php language_attributes(); ?>>
 			<head>
 				<meta charset="<?php bloginfo( 'charset' ); ?>">
 				<meta name="viewport" content="width=device-width, initial-scale=1">
-				<title><?php esc_html_e( 'Form', 'replyan-ai' ); ?></title>
+				<title><?php echo esc_html( $page_title ); ?></title>
 				<?php wp_head(); ?>
 				<style>
-					body { margin: 0; padding: 0; background-color: #f8fafc; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
-					#replyan-ai-standalone-form { width: 100%; max-width: 600px; padding: 20px; }
+					body { margin: 0; padding: 0; background-color: <?php echo esc_attr( $background_color ); ?>; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+					#replyan-ai-standalone-form { width: 100%; max-width: <?php echo esc_attr( $max_width ); ?>; padding: 20px; box-sizing: border-box; }
 				</style>
 			</head>
 			<body>
-				<div id="replyan-ai-standalone-form" style="--replyan-ai-primary: <?php echo esc_attr( $settings['primary_color'] ); ?>;" data-form="<?php echo esc_attr( $form_slug ); ?>" data-session="<?php echo esc_attr( $session_id ); ?>"></div>
+				<div id="replyan-ai-standalone-form" style="--replyan-ai-primary: <?php echo esc_attr( $primary_color ); ?>;" data-form="<?php echo esc_attr( $form_slug ); ?>" data-session="<?php echo esc_attr( $session_id ); ?>"></div>
 				<?php wp_footer(); ?>
 			</body>
 			</html>

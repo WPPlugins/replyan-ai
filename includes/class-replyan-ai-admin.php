@@ -110,6 +110,15 @@ final class Replyan_AI_Admin {
 
 		$this->pages[] = add_submenu_page(
 			Replyan_AI_Settings::SETTINGS_PAGE,
+			__( 'Marketing', 'replyan-ai' ),
+			__( 'Marketing', 'replyan-ai' ),
+			'manage_options',
+			'replyan-ai-marketing',
+			array( $this, 'render_page' )
+		);
+
+		$this->pages[] = add_submenu_page(
+			Replyan_AI_Settings::SETTINGS_PAGE,
 			__( 'License', 'replyan-ai' ),
 			__( 'License', 'replyan-ai' ),
 			'manage_options',
@@ -153,6 +162,8 @@ final class Replyan_AI_Admin {
 			return;
 		}
 
+		wp_enqueue_media();
+
 		Replyan_AI_Assets::enqueue( 'replyan-ai-admin', 'src/admin/main.jsx' );
 
 		$active_tab = 'dashboard';
@@ -170,6 +181,8 @@ final class Replyan_AI_Admin {
 			$active_tab = 'leads';
 		} elseif ( $page === 'replyan-ai-forms' ) {
 			$active_tab = 'forms';
+		} elseif ( $page === 'replyan-ai-marketing' ) {
+			$active_tab = 'marketing';
 		} elseif ( $page === 'replyan-ai-licenses' ) {
 			$active_tab = 'licenses';
 		} elseif ( $page === 'replyan-ai-support' ) {

@@ -71,6 +71,7 @@ final class Replyan_AI_Frontend {
 				'enableUserSound' => '1' === $settings['enable_user_sound'],
 				'userSoundFile'   => $settings['user_sound_file'],
 				'pluginUrl'       => REPLYAN_AI_URL,
+				'is_pro'          => Replyan_AI_License::isPro(),
 				'i18n'            => array(
 					'open'       => __( 'Open chat', 'replyan-ai' ),
 					'close'      => __( 'Close chat', 'replyan-ai' ),

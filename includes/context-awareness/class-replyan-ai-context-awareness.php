@@ -323,10 +323,17 @@ final class Replyan_AI_Context_Awareness {
 		}
 
 		$context_text .= "CRITICAL INSTRUCTIONS FOR RETRIEVED CONTEXT:\n";
-		$context_text .= "1. Answer the user's question directly, accurately, and politely using the retrieved information above.\n";
-		$context_text .= "2. Do NOT output placeholder or waiting phrases like 'Let me check for you', 'Please hold on', or 'One moment'. Provide the complete, helpful answer immediately.\n";
-		$context_text .= "3. Mention relevant details (title, key features, pricing, location) and ALWAYS include the link/URL as a clickable markdown link (e.g. [Title](URL)) when recommending or referring to a listing, product, post, or page.\n";
-		$context_text .= "4. If the retrieved information does not fully answer the user's inquiry, answer as best as possible from the facts and politely offer further assistance.\n";
+		$context_text .= "1. Answer the user's question directly, accurately, and politely using the retrieved information above as the factual source of truth.\n";
+		$context_text .= "2. IN-STOCK PRODUCTS ONLY: Only products and variations that are in stock may be offered or presented as available for purchase. If a product or variation is marked Out of Stock or unavailable, do NOT recommend it or claim it is in stock; politely inform the customer that it is currently out of stock.\n";
+		$context_text .= "3. PRODUCT VARIATIONS PRESENTATION: When a product has available variations (e.g. colors, sizes, options), ALWAYS list each available variation on its own bullet line formatted as:\n";
+		$context_text .= "   • [Option Name]: [Value] | Price: [Price]\n";
+		$context_text .= "   Example:\n";
+		$context_text .= "   • Colors: Gray | Price: ₱15.00\n";
+		$context_text .= "   • Colors: Blue | Price: ₱14.00\n";
+		$context_text .= "   Never invent, extrapolate, or mention attributes/colors/options that are not explicitly present in the listed variations.\n";
+		$context_text .= "4. MANDATORY CLICKABLE PRODUCT URL: Whenever recommending, discussing, or referencing a product or page, you MUST include its direct clickable markdown link (e.g. [View {Product Name}]({Product URL}) or [{Product Name}]({Product URL})). NEVER write bare words like 'purchase here' or 'view details here' without embedding the actual URL as a markdown link.\n";
+		$context_text .= "5. Do NOT output placeholder or waiting phrases like 'Let me check for you', 'Please hold on', or 'One moment'. Provide the complete, helpful answer immediately.\n";
+		$context_text .= "6. If the retrieved information does not fully answer the user's inquiry, answer as best as possible from the facts and politely offer further assistance.\n";
 
 		return $prompt . $context_text;
 	}

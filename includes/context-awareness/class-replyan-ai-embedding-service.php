@@ -85,8 +85,9 @@ class Replyan_AI_Embedding_Service {
 		}
 
 		$response = wp_remote_post( 'https://api.openai.com/v1/embeddings', array(
-			'timeout' => 30,
-			'headers' => array(
+			'timeout'   => 30,
+			'sslverify' => apply_filters( 'https_ssl_verify', false ),
+			'headers'   => array(
 				'Authorization' => 'Bearer ' . $api_key,
 				'Content-Type'  => 'application/json',
 			),
@@ -121,8 +122,9 @@ class Replyan_AI_Embedding_Service {
 		}
 
 		$response = wp_remote_post( 'https://openrouter.ai/api/v1/embeddings', array(
-			'timeout' => 30,
-			'headers' => array(
+			'timeout'   => 30,
+			'sslverify' => apply_filters( 'https_ssl_verify', false ),
+			'headers'   => array(
 				'Authorization' => 'Bearer ' . $api_key,
 				'Content-Type'  => 'application/json',
 			),
@@ -164,8 +166,9 @@ class Replyan_AI_Embedding_Service {
 		$url   = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:embedContent?key={$api_key}";
 
 		$response = wp_remote_post( $url, array(
-			'timeout' => 30,
-			'headers' => array(
+			'timeout'   => 30,
+			'sslverify' => apply_filters( 'https_ssl_verify', false ),
+			'headers'   => array(
 				'Content-Type' => 'application/json',
 			),
 			'body'    => wp_json_encode( array(
