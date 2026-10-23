@@ -52,6 +52,7 @@ final class Replyan_AI_Frontend {
 			array(
 				'ajaxUrl'         => admin_url( 'admin-ajax.php' ),
 				'homeUrl'         => home_url(),
+				'wcAjaxUrl'       => class_exists( 'WooCommerce' ) && class_exists( 'WC_AJAX' ) ? WC_AJAX::get_endpoint( '%%endpoint%%' ) : home_url( '/?wc-ajax=%%endpoint%%' ),
 				'restUrl'         => esc_url_raw( rest_url( 'replyan/v1/' ) ),
 				'restNonce'       => wp_create_nonce( 'wp_rest' ),
 				'nonce'           => wp_create_nonce( Replyan_AI_Settings::NONCE_ACTION ),

@@ -74,14 +74,17 @@ final class Replyan_AI_Agent_Takeover {
 		}
 
 		// Save the message
-		Replyan_AI_DB::save_message( $session_id, 'assistant', $content );
+		$message_id = Replyan_AI_DB::save_message( $session_id, 'assistant', $content );
 
 		// Increment unread count for user so they see the badge
 		Replyan_AI_DB::increment_unread( $session_id, 'user' );
 
 		do_action( 'replyan_ai_admin_message_sent', $session_id, $content );
 
-		wp_send_json_success();
+		wp_send_json_success( array(
+			'message_id' => $message_id,
+			'created_at' => current_time( 'mysql' ),
+		) );
 	}
 
 	public function admin_upload_image(): void {

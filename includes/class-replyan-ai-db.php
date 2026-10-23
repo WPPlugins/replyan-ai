@@ -381,7 +381,7 @@ final class Replyan_AI_DB {
 	 * @param string $role       Message role (user|assistant).
 	 * @param string $content    Message content.
 	 */
-	public static function save_message( string $session_id, string $role, string $content ): void {
+	public static function save_message( string $session_id, string $role, string $content ): int {
 		global $wpdb;
 
 		$table = $wpdb->prefix . 'replyan_ai_messages';
@@ -396,6 +396,8 @@ final class Replyan_AI_DB {
 			),
 			array( '%s', '%s', '%s', '%s' )
 		);
+
+		return (int) $wpdb->insert_id;
 	}
 
 	/**
@@ -550,7 +552,7 @@ final class Replyan_AI_DB {
 		$messages = $wpdb->get_results(
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				"SELECT role, content, created_at FROM {$table} WHERE session_id = %s ORDER BY created_at ASC",
+				"SELECT id, role, content, created_at FROM {$table} WHERE session_id = %s ORDER BY created_at ASC, id ASC",
 				$session_id
 			),
 			ARRAY_A

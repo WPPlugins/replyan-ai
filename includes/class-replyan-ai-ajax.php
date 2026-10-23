@@ -120,7 +120,8 @@ final class Replyan_AI_Ajax {
 
 		// Ensure session and save user message immediately
 		Replyan_AI_DB::ensure_session( $session_id, $source, $page_title, $page_url, $ownership_token_hash, $agent_id );
-		Replyan_AI_DB::save_message( $session_id, 'user', $message );
+		$user_msg_id    = Replyan_AI_DB::save_message( $session_id, 'user', $message );
+		$msg_created_at = current_time( 'mysql' );
 		Replyan_AI_DB::increment_unread( $session_id, 'admin' );
 
 		// Fallback to database history if frontend history is empty (e.g. user refreshed or switched tabs)
@@ -139,7 +140,13 @@ final class Replyan_AI_Ajax {
 		if ( $is_intercepted ) {
 			return rest_ensure_response( array(
 				'success' => true,
-				'data'    => array( 'reply' => '', 'waiting' => true, 'is_manual' => true ),
+				'data'    => array(
+					'reply'           => '',
+					'waiting'         => true,
+					'is_manual'       => true,
+					'user_message_id' => $user_msg_id,
+					'created_at'      => $msg_created_at,
+				),
 			) );
 		}
 
@@ -157,17 +164,22 @@ final class Replyan_AI_Ajax {
 			if ( ! empty( $immediate_decision['reply'] ) ) {
 				$reply = $immediate_decision['reply'];
 
+				$assistant_msg_id     = 0;
+				$assistant_created_at = current_time( 'mysql' );
 				if ( '' !== $session_id ) {
-					Replyan_AI_DB::save_message( $session_id, 'assistant', $reply );
+					$assistant_msg_id = Replyan_AI_DB::save_message( $session_id, 'assistant', $reply );
 					do_action( 'replyan_ai_after_response', $session_id );
 				}
 
 				return rest_ensure_response( array(
 					'success' => true,
 					'data'    => array(
-						'reply'       => wp_kses_post( $reply ),
-						'is_manual'   => false,
-						'smart_delay' => $smart_delay,
+						'reply'                => wp_kses_post( $reply ),
+						'is_manual'            => false,
+						'smart_delay'          => $smart_delay,
+						'user_message_id'      => $user_msg_id,
+						'assistant_message_id' => $assistant_msg_id,
+						'created_at'           => $assistant_created_at,
 					),
 				) );
 			}
@@ -185,11 +197,13 @@ final class Replyan_AI_Ajax {
 		}
 
 		$context = array(
-			'settings'    => $settings,
-			'message'     => $message,
-			'history'     => $history,
-			'agent_id'    => $agent_id,
-			'smart_delay' => $smart_delay,
+			'settings'        => $settings,
+			'message'         => $message,
+			'history'         => $history,
+			'agent_id'        => $agent_id,
+			'smart_delay'     => $smart_delay,
+			'user_message_id' => $user_msg_id,
+			'created_at'      => $msg_created_at,
 		);
 
 		return $this->send_provider_response( $response, $session_id, $context );
@@ -314,8 +328,10 @@ final class Replyan_AI_Ajax {
 		$reply = apply_filters( 'replyan_ai_parse_response', $reply, $session_id, $context );
 
 		// Persist assistant message to database.
+		$assistant_msg_id     = 0;
+		$assistant_created_at = current_time( 'mysql' );
 		if ( '' !== $session_id ) {
-			Replyan_AI_DB::save_message( $session_id, 'assistant', $reply );
+			$assistant_msg_id = Replyan_AI_DB::save_message( $session_id, 'assistant', $reply );
 			// Note: We don't increment user unread count for AI replies, as they are real-time on screen.
 
 			// Trigger background conversation analysis (premium).
@@ -325,9 +341,12 @@ final class Replyan_AI_Ajax {
 		return rest_ensure_response( array(
 			'success' => true,
 			'data'    => array(
-				'reply'       => wp_kses_post( $reply ),
-				'is_manual'   => false,
-				'smart_delay' => (int) ( $context['smart_delay'] ?? 0 ),
+				'reply'                => wp_kses_post( $reply ),
+				'is_manual'            => false,
+				'smart_delay'          => (int) ( $context['smart_delay'] ?? 0 ),
+				'user_message_id'      => (int) ( $context['user_message_id'] ?? 0 ),
+				'assistant_message_id' => $assistant_msg_id,
+				'created_at'           => $assistant_created_at,
 			)
 		) );
 	}

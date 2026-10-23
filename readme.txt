@@ -2,9 +2,9 @@
 Contributors: aninostephen
 Tags: ai chatbot, chatbot, ai assistant, customer support, live chat
 Requires at least: 6.0
-Tested up to: 7.1.2
+Tested up to: 7.1.3
 Requires PHP: 7.4
-Stable tag: 1.2.2
+Stable tag: 1.2.3
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -198,6 +198,19 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+= 1.2.3 (October 23, 2026) =
+* Added: In-Chat WooCommerce Product Cards — AI agents now display rich product recommendation cards directly in the chat with product images, live prices, and direct product page links.
+* Added: In-Card Product Variation Selection — Customers can select product options (such as size, color, etc.) directly inside the chat card with real-time price and thumbnail updates.
+* Added: 1-Click WooCommerce AJAX Add to Cart — Instant cart additions directly from chat product cards without page reloads, automatically updating store header mini-cart fragments.
+* Added: Multi-Product Carousel — Sleek horizontal scrolling carousel displaying multiple product recommendations smoothly within chat bubbles.
+* Enhanced: WooCommerce RAG Context Awareness — Intelligent server-side auto-detection attaches interactive product cards whenever store products or links are recommended in AI responses.
+* Enhanced: Chat widget style isolation to ensure button text readability and prevent theme hover style overrides.
+* Enhanced: Chat Bubble Delivery States & Timestamps — Added real-time timestamps and dynamic delivery indicators ("sending..." with spinner and "send" with checkmark) across both the Live Chat admin dashboard and visitor widget bubbles.
+* Fix: Live Chat Agent Takeover — Resolved an issue where outbound messages temporarily disappeared upon pressing enter by implementing smart optimistic state reconciliation with backend polling.
+* Added: Live Chat Form Sharing — Human agents in Agent Takeover mode can now search, preview, and send interactive dynamic forms directly to visitors with customizable invitation messages.
+* Enhanced: Responsive Chat Widget Dimensions — Dynamically scales widget height based on monitor viewport resolution and compacted bottom navigation bar by 20% to maximize active chat conversation space.
+* Enhanced: Floating Launcher Auto-Hide — Automatically hides the floating chat trigger button while the chat widget is open to prevent visual clutter and maximize screen real estate, smoothly restoring it when closed.
+* Fix: Frontend Widget Duplicate Message Prevention — Resolved an issue where AI replies occasionally appeared twice in the chat widget due to race conditions between immediate chat responses and background database polling.
 
 = 1.2.2 (October 14, 2026) =
 * Added: Marketing tab with Mailchimp integration — automatically sync subscriber emails collected via the chat widget directly to your Mailchimp audience.
@@ -287,7 +300,31 @@ https://openrouter.ai/privacy
 == Frequently Asked Questions ==
 
 = Do I need an AI Provider API Key? =
-Yes, you will need your own API key from OpenAI, Antrophic, Gemini and OpenRouter for the chatbot to generate responses.
+Yes, Replyan AI operates on a Bring-Your-Own-Key (BYOK) model. You can connect your own API key from OpenAI, Anthropic Claude, Google Gemini, or OpenRouter. This gives you complete control over model choice, API costs, and token usage without third-party markups.
 
 = Will this slow down my website? =
-No! The frontend chat widget is extremely lightweight and loaded efficiently.
+No! The frontend chat widget is extremely lightweight, loaded asynchronously, and carefully optimized so it will not impact your page loading speeds or Core Web Vitals.
+
+= How does the AI learn about my website content and products? =
+Replyan AI features a built-in AI Knowledge Base powered by RAG (Retrieval-Augmented Generation). You can index your WordPress posts, pages, WooCommerce products, and custom post types (CPTs) with granular field selection so your AI agent answers questions accurately using your own content.
+
+= Does Replyan AI support WooCommerce and in-chat shopping? =
+Yes! The AI can recommend relevant products directly inside the chat with photos, prices, variation dropdowns (e.g., size or color), and a 1-click AJAX "Add to Cart" button that instantly updates your store's mini-cart without reloading the page.
+
+= Can a human support agent take over a conversation from the AI? =
+Yes. The plugin includes a full Live Chat inbox with a real-time Live Agent Takeover feature. Admins and support agents can monitor active visitor chats and seamlessly take over any conversation whenever personal human support is needed.
+
+= Can the chatbot capture leads and appointment requests? =
+Yes. Replyan AI supports Dynamic Forms for lead generation, appointment booking, and customer feedback. It also features non-blocking background lead extraction to capture visitor names, emails, and phone numbers directly from natural conversations.
+
+= Can I sync collected emails to Mailchimp or my marketing list? =
+Yes. Replyan AI includes built-in Mailchimp integration, allowing you to automatically synchronize visitor emails collected via the chat widget or dynamic lead forms directly to your chosen Mailchimp audience.
+
+= Can I create multiple AI agents for different departments? =
+Yes. You can build multiple distinct AI agents (e.g., Sales, Customer Support, Product Advisor, Technical FAQs), each customized with its own personality, custom instructions, smart response delay, and assigned knowledge bases.
+
+= Can I customize the look and feel of the chat widget? =
+Yes. You can customize primary colors, fonts, launcher icons, widget position (left or right), welcome greetings, placeholder messages, and avatar images to blend seamlessly with your website's design.
+
+= Where is my conversation data stored and is visitor privacy protected? =
+All conversation histories, leads, customer sentiment analysis, and visitor notes are stored securely within your own WordPress database. Only the conversation messages and relevant context chunks needed to generate replies are transmitted securely over encrypted HTTPS to your configured AI provider.

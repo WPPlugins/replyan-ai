@@ -53,6 +53,10 @@ final class Replyan_AI_Plugin {
 			Replyan_AI_SaaS_Meta::instance()->register_hooks();
 		}
 
+		if ( class_exists( 'Replyan_AI_WooCommerce_Card_Provider' ) ) {
+			( new Replyan_AI_WooCommerce_Card_Provider() )->register_hooks();
+		}
+
 		if ( file_exists( REPLYAN_AI_DIR . 'includes/premium/index.php' ) ) {
 			require_once REPLYAN_AI_DIR . 'includes/premium/index.php';
 			if ( function_exists( 'replyan_ai_premium_register_hooks' ) ) {

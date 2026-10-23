@@ -108,14 +108,16 @@ final class Replyan_AI_Admin {
 			);
 		}
 
-		$this->pages[] = add_submenu_page(
-			Replyan_AI_Settings::SETTINGS_PAGE,
-			__( 'Marketing', 'replyan-ai' ),
-			__( 'Marketing', 'replyan-ai' ),
-			'manage_options',
-			'replyan-ai-marketing',
-			array( $this, 'render_page' )
-		);
+		if ( class_exists( 'Replyan_AI_License' ) && Replyan_AI_License::isPro() ) {
+			$this->pages[] = add_submenu_page(
+				Replyan_AI_Settings::SETTINGS_PAGE,
+				__( 'Marketing', 'replyan-ai' ),
+				__( 'Marketing', 'replyan-ai' ),
+				'manage_options',
+				'replyan-ai-marketing',
+				array( $this, 'render_page' )
+			);
+		}
 
 		$this->pages[] = add_submenu_page(
 			Replyan_AI_Settings::SETTINGS_PAGE,
@@ -219,6 +221,7 @@ final class Replyan_AI_Admin {
 				'has_notes'            => class_exists( 'Replyan_AI_Notes' ),
 				'has_leads'            => class_exists( 'Replyan_AI_Leads' ),
 				'has_forms'            => class_exists( 'Replyan_AI_Forms' ),
+				'has_marketing'        => class_exists( 'Replyan_AI_License' ) && Replyan_AI_License::isPro(),
 				'has_conversation_insights' => class_exists( 'Replyan_Conversation_Insights' ),
 				'ai_categories'        => class_exists( 'Replyan_Conversation_Insights' ) ? Replyan_Conversation_Insights::get_categories() : array(),
 				'has_context_awareness' => class_exists( 'Replyan_AI_Context_Awareness' ),
@@ -435,6 +438,16 @@ final class Replyan_AI_Admin {
 				},
 			)
 		);
+
+		register_rest_route(
+			'replyan/v1',
+			'/license/sync',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'rest_license_sync' ),
+				'permission_callback' => '__return_true',
+			)
+		);
 	}
 
 	public function rest_license_activate( WP_REST_Request $request ) {
@@ -522,6 +535,45 @@ final class Replyan_AI_Admin {
 		return rest_ensure_response( array(
 			'success' => true,
 			'message' => 'License deactivated successfully',
+		) );
+	}
+
+	/**
+	 * Handle incoming real-time license sync pushed from Replyan SaaS backend.
+	 *
+	 * @param WP_REST_Request $request
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function rest_license_sync( WP_REST_Request $request ) {
+		$license_key_hash = sanitize_text_field( wp_unslash( $request->get_param( 'license_key_hash' ) ?? '' ) );
+		$status           = sanitize_text_field( wp_unslash( $request->get_param( 'status' ) ?? '' ) );
+		$expires_at       = sanitize_text_field( wp_unslash( $request->get_param( 'expires_at' ) ?? '' ) );
+
+		$current_key = get_option( 'replyan_ai_license_key', '' );
+		if ( empty( $current_key ) ) {
+			return new WP_Error( 'no_license', 'No active license configured on this client.', array( 'status' => 400 ) );
+		}
+
+		$expected_hash = hash( 'sha256', $current_key );
+		if ( empty( $license_key_hash ) || ( ! hash_equals( $expected_hash, $license_key_hash ) && ! hash_equals( $current_key, $license_key_hash ) ) ) {
+			return new WP_Error( 'unauthorized', 'Invalid license key hash.', array( 'status' => 403 ) );
+		}
+
+		if ( ! empty( $status ) ) {
+			update_option( 'replyan_ai_license_status', $status );
+		}
+
+		if ( ! empty( $expires_at ) ) {
+			update_option( 'replyan_ai_license_expires_at', $expires_at );
+		}
+
+		update_option( 'replyan_ai_license_checked_at', time() );
+
+		return rest_ensure_response( array(
+			'success'    => true,
+			'message'    => 'License synchronized successfully.',
+			'status'     => get_option( 'replyan_ai_license_status' ),
+			'expires_at' => get_option( 'replyan_ai_license_expires_at' ),
 		) );
 	}
 

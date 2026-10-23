@@ -77,12 +77,12 @@
 }
 
 .replyan-ai-bottom-right .replyan-ai-panel {
-	bottom: 74px;
+	bottom: 0;
 	right: 0;
 }
 
 .replyan-ai-bottom-left .replyan-ai-panel {
-	bottom: 74px;
+	bottom: 0;
 	left: 0;
 }
 

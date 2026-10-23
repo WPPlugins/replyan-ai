@@ -31,6 +31,7 @@ class Replyan_AI_Product_Source_Provider implements Replyan_AI_Source_Provider_I
 			$content_blocks = array();
 			
 			// Basic Info & Link
+			$content_blocks[] = 'Product ID: ' . $post_id;
 			$content_blocks[] = 'Product: ' . $product->get_name();
 			$content_blocks[] = 'Type: ' . $this->get_product_type_label( $product );
 

@@ -25,6 +25,13 @@ require_once __DIR__ . '/class-replyan-ai-document-service.php';
 
 final class Replyan_AI_Context_Awareness {
 
+	/**
+	 * Track product IDs retrieved in the latest context injection for fallback card matching.
+	 *
+	 * @var array
+	 */
+	public static $last_retrieved_product_ids = array();
+
 	public function register_hooks(): void {
 		add_filter( 'replyan_ai_system_prompt', array( $this, 'inject_retrieved_context' ), 20, 4 );
 		add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
@@ -305,8 +312,14 @@ final class Replyan_AI_Context_Awareness {
 		$context_text  = "\n\n=== RELEVANT KNOWLEDGE BASE CONTEXT ===\n";
 		$context_text .= "The following information was retrieved from the website's database. Always use this retrieved context as the factual source of truth when answering questions about listings, products, services, locations, or details:\n\n";
 
+		self::$last_retrieved_product_ids = array();
+
 		foreach ( array_values( $merged_chunks ) as $index => $chunk ) {
 			$post_id   = (int) ( $chunk['post_id'] ?? 0 );
+			if ( $post_id && 'product' === get_post_type( $post_id ) ) {
+				self::$last_retrieved_product_ids[] = $post_id;
+			}
+
 			$permalink = $post_id ? get_permalink( $post_id ) : ( $chunk['url'] ?? '' );
 			if ( empty( $permalink ) && ! empty( $chunk['url'] ) ) {
 				$permalink = $chunk['url'];
@@ -314,6 +327,9 @@ final class Replyan_AI_Context_Awareness {
 			$title     = $chunk['title'] ?? 'Document ' . ( $index + 1 );
 
 			$source_line = 'Source: ' . $title;
+			if ( $post_id ) {
+				$source_line .= ' (ID: ' . $post_id . ')';
+			}
 			if ( $permalink ) {
 				$source_line .= ' - ' . $permalink;
 			}
@@ -323,9 +339,9 @@ final class Replyan_AI_Context_Awareness {
 		}
 
 		$context_text .= "CRITICAL INSTRUCTIONS FOR RETRIEVED CONTEXT:\n";
-		$context_text .= "1. Answer the user's question directly, accurately, and politely using the retrieved information above as the factual source of truth.\n";
+		$context_text .= "1. IN-CHAT PRODUCT CARDS: When recommending, suggesting, confirming availability, or discussing any WooCommerce product from the retrieved context, you MUST include the product card tag `<wc-products ids=\"[ID1]\">` where the cards should appear (e.g. `<wc-products ids=\"[18520]\">`). Write a friendly introductory sentence, place the `<wc-products ids=\"[...]\">` tag, and then provide helpful details, variation bullets, or follow-up questions.\n";
 		$context_text .= "2. IN-STOCK PRODUCTS ONLY: Only products and variations that are in stock may be offered or presented as available for purchase. If a product or variation is marked Out of Stock or unavailable, do NOT recommend it or claim it is in stock; politely inform the customer that it is currently out of stock.\n";
-		$context_text .= "3. PRODUCT VARIATIONS PRESENTATION: When a product has available variations (e.g. colors, sizes, options), ALWAYS list each available variation on its own bullet line formatted as:\n";
+		$context_text .= "3. PRODUCT VARIATIONS PRESENTATION: When a product has available variations (e.g. colors, sizes, options), list each available variation clearly formatted as:\n";
 		$context_text .= "   • [Option Name]: [Value] | Price: [Price]\n";
 		$context_text .= "   Example:\n";
 		$context_text .= "   • Colors: Gray | Price: ₱15.00\n";
