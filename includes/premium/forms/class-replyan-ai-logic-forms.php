@@ -103,10 +103,8 @@ class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 				WHERE af.agent_id = %d AND f.status = 'active'
 			", $agent_id ) );
 			// phpcs:enable
-		}
-
-		// Fallback: If no forms mapped to specific agent, get all active forms
-		if ( empty( $forms ) ) {
+		} else {
+			// Only fallback to all active forms if no agent exists at all on the site
 			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
 			$forms = $wpdb->get_results( "
 				SELECT id, name, slug, ai_instruction, description 
@@ -120,9 +118,11 @@ class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 			return '';
 		}
 
-		$form_instructions  = "\"show_form\": Use this action whenever the user expresses ANY intent or desire to book, schedule, make an appointment, fill out a form, inquire, register, or submit information matching an available form.\n";
+		$form_instructions  = "\"show_form\": Use this action ONLY when the user expresses intent or desire that specifically matches one of the Available Forms listed below.\n";
 		$form_instructions .= "CRITICAL RULES FOR FORMS:\n";
-		$form_instructions .= "- When a user wants to make an appointment, schedule a viewing, or book a visit (e.g. 'i want to make appointment tommorow', 'can i schedule an appointment', 'book a viewing', 'appointment please'), you MUST IMMEDIATELY trigger the \"show_form\" action.\n";
+		$form_instructions .= "- STRICT MATCHING: Only trigger a form if the user's inquiry specifically matches the purpose or trigger instruction of an Available Form listed below.\n";
+		$form_instructions .= "- NEVER trigger an unrelated form. If the user asks for a quotation, quote, feedback, or any form/service not in the Available Forms list, do NOT trigger any other form (like patient registration or appointment). Instead, respond conversationally in plain text without triggering any action.\n";
+		$form_instructions .= "- When a user wants to make an appointment, schedule a viewing, or book a visit matching an available form, you MUST IMMEDIATELY trigger the \"show_form\" action.\n";
 		$form_instructions .= "- Do NOT ask the user for their name, phone number, email, date, or time in conversation text. The interactive form is designed to collect these details directly!\n";
 		$form_instructions .= "- In the JSON \"reply\" field, provide a friendly and helpful invitation to open and fill out the form.\n";
 		$form_instructions .= "You MUST output EXACTLY this JSON structure:\n";

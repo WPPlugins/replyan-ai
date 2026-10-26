@@ -4,7 +4,7 @@ Tags: ai chatbot, chatbot, ai assistant, customer support, live chat
 Requires at least: 6.0
 Tested up to: 7.1.3
 Requires PHP: 7.4
-Stable tag: 1.2.3
+Stable tag: 1.2.4
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -198,6 +198,11 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+
+= 1.2.4 (October 26, 2026) =
+* Fix: Prevent AI agent from triggering forms when no form is available.
+* Enhanced: Improved AI Agent for user intention in handling dynamic forms
+
 = 1.2.3 (October 23, 2026) =
 * Added: In-Chat WooCommerce Product Cards — AI agents now display rich product recommendation cards directly in the chat with product images, live prices, and direct product page links.
 * Added: In-Card Product Variation Selection — Customers can select product options (such as size, color, etc.) directly inside the chat card with real-time price and thumbnail updates.

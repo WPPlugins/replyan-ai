@@ -129,6 +129,18 @@ final class Replyan_AI_SaaS_Decision {
 			return array();
 		}
 
+		// If no agent_id provided, resolve active or default agent
+		if ( ! $agent_id ) {
+			$settings = Replyan_AI_Settings::get();
+			$agent_id = ! empty( $settings['default_agent_id'] ) ? (int) $settings['default_agent_id'] : 0;
+			if ( ! $agent_id ) {
+				$agents_table = $wpdb->prefix . 'replyan_ai_agents';
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$latest_agent = $wpdb->get_row( "SELECT id FROM {$agents_table} ORDER BY created_at DESC LIMIT 1", ARRAY_A );
+				$agent_id     = $latest_agent ? (int) $latest_agent['id'] : 0;
+			}
+		}
+
 		$forms = array();
 		if ( $agent_id > 0 ) {
 			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -139,9 +151,8 @@ final class Replyan_AI_SaaS_Decision {
 				WHERE af.agent_id = %d AND f.status = 'active'
 			", $agent_id ) );
 			// phpcs:enable
-		}
-
-		if ( empty( $forms ) ) {
+		} else {
+			// Only fallback to all active forms if no agent exists at all on the site
 			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$forms = $wpdb->get_results( "
 				SELECT id, name, slug, ai_instruction, description 
