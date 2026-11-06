@@ -4,7 +4,7 @@
  * Plugin Name:       Replyan AI – AI Chatbot, Customer Support & AI Agents
  * Plugin URI:        https://replyanai.online
  * Description:       Adds a configurable AI chatbot to the WordPress frontend with admin settings.
- * Version:           1.2.4
+ * Version:           1.2.5
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Stephen Anino
@@ -20,13 +20,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'REPLYAN_AI_VERSION', '1.2.4' );
-define( 'REPLYAN_AI_DB_VERSION', '3.4' );
+define( 'REPLYAN_AI_VERSION', '1.2.5' );
+define( 'REPLYAN_AI_DB_VERSION', '3.5' );
 define( 'REPLYAN_AI_FILE', __FILE__ );
 define( 'REPLYAN_AI_DIR', plugin_dir_path( __FILE__ ) );
 define( 'REPLYAN_AI_URL', plugin_dir_url( __FILE__ ) );
-## define( 'REPLYAN_AI_SAAS_URL', 'https://api.replyanai.online' );
-define( 'REPLYAN_AI_SAAS_URL', 'http://localhost:3000' );
+define( 'REPLYAN_AI_SAAS_URL', 'https://api.replyanai.online' );
 
 require_once REPLYAN_AI_DIR . 'includes/class-replyan-ai-settings.php';
 require_once REPLYAN_AI_DIR . 'includes/class-replyan-ai-license.php';

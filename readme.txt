@@ -4,7 +4,7 @@ Tags: ai chatbot, chatbot, ai assistant, customer support, live chat
 Requires at least: 6.0
 Tested up to: 7.1.3
 Requires PHP: 7.4
-Stable tag: 1.2.4
+Stable tag: 1.2.5
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -198,6 +198,10 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+
+= 1.2.5 (November 7, 2026)
+* Added: speech bubble UI for the frontend chat widget as been implemented and configured to default to enabled.
+* Enhance: AI context awereness of woocommerce product pages
 
 = 1.2.4 (October 26, 2026) =
 * Fix: Prevent AI agent from triggering forms when no form is available.

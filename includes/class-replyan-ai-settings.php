@@ -35,6 +35,7 @@ final class Replyan_AI_Settings {
 			'max_tokens'       => '500',
 			'position'         => 'bottom-right',
 			'primary_color'    => '#2563eb',
+			'enable_speech_bubble' => '1',
 			'auto_open'          => '0',
 			'auto_open_behavior' => 'once_per_session',
 			'display_mode'     => 'floating',
@@ -106,6 +107,7 @@ final class Replyan_AI_Settings {
 		$output   = array();
 
 		$output['enabled']      = isset( $input['enabled'] ) ? ( empty( $input['enabled'] ) ? '0' : '1' ) : ( $current['enabled'] ?? '1' );
+		$output['enable_speech_bubble'] = isset( $input['enable_speech_bubble'] ) ? ( empty( $input['enable_speech_bubble'] ) ? '0' : '1' ) : ( $current['enable_speech_bubble'] ?? '1' );
 		$output['auto_open']          = isset( $input['auto_open'] ) ? ( empty( $input['auto_open'] ) ? '0' : '1' ) : ( $current['auto_open'] ?? '0' );
 		$output['auto_open_behavior'] = isset( $input['auto_open_behavior'] ) && in_array( $input['auto_open_behavior'], array( 'once_per_session', 'always' ), true )
 			? $input['auto_open_behavior']

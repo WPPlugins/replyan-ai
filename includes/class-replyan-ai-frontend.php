@@ -67,6 +67,7 @@ final class Replyan_AI_Frontend {
 				'enableChatHistory' => ! empty( $default_agent ) ? (bool) ( $default_agent['enable_chat_history'] ?? 1 ) : true,
 				'chatHistoryLimit'  => ! empty( $default_agent ) ? (int) ( $default_agent['chat_history_limit'] ?? 30 ) : 30,
 				'smartDelay'        => ! empty( $default_agent ) ? (int) ( $default_agent['smart_delay'] ?? 0 ) : 0,
+				'enableSpeechBubble' => '0' !== ( $settings['enable_speech_bubble'] ?? '1' ),
 				'autoOpen'         => '1' === $settings['auto_open'],
 				'autoOpenBehavior' => $settings['auto_open_behavior'] ?? 'once_per_session',
 				'enableUserSound' => '1' === $settings['enable_user_sound'],
@@ -166,6 +167,7 @@ final class Replyan_AI_Frontend {
 			data-hero-bg="<?php echo esc_url( $hero_bg_image ); ?>"
 			data-theme-color="<?php echo esc_attr( $theme_color ); ?>"
 			data-social-links="<?php echo esc_attr( $social_links ); ?>"
+			data-enable-speech-bubble="<?php echo esc_attr( $settings['enable_speech_bubble'] ?? '1' ); ?>"
 			data-enable-chat-history="<?php echo esc_attr( $enable_chat_history ); ?>"
 			data-chat-history-limit="<?php echo esc_attr( $chat_history_limit ); ?>"
 			data-smart-delay="<?php echo esc_attr( $smart_delay ); ?>"
