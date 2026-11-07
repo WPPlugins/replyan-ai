@@ -167,6 +167,25 @@ final class Replyan_AI_Ajax {
 				$assistant_msg_id     = 0;
 				$assistant_created_at = current_time( 'mysql' );
 				if ( '' !== $session_id ) {
+					// Verify session ownership before delivering fast-path decision
+					$fresh_session  = Replyan_AI_DB::get_session_by_id( $session_id );
+					$is_manual      = $fresh_session && (int) $fresh_session->is_manual_mode === 1;
+					$is_intercepted = apply_filters( 'replyan_ai_intercept_message', $is_manual, $session_id );
+
+					if ( $is_intercepted ) {
+						return rest_ensure_response( array(
+							'success' => true,
+							'data'    => array(
+								'reply'           => '',
+								'waiting'         => true,
+								'is_manual'       => true,
+								'suppressed'      => true,
+								'user_message_id' => $user_msg_id,
+								'created_at'      => $msg_created_at,
+							),
+						) );
+					}
+
 					$assistant_msg_id = Replyan_AI_DB::save_message( $session_id, 'assistant', $reply );
 					do_action( 'replyan_ai_after_response', $session_id );
 				}
@@ -326,6 +345,28 @@ final class Replyan_AI_Ajax {
 		}
 
 		$reply = apply_filters( 'replyan_ai_parse_response', $reply, $session_id, $context );
+
+		// Pre-delivery check: verify if a human agent took over the session while the AI provider response was in-flight
+		if ( '' !== $session_id ) {
+			$fresh_session  = Replyan_AI_DB::get_session_by_id( $session_id );
+			$is_manual      = $fresh_session && (int) $fresh_session->is_manual_mode === 1;
+			$is_intercepted = apply_filters( 'replyan_ai_intercept_message', $is_manual, $session_id );
+
+			if ( $is_intercepted ) {
+				// Suppress the in-flight AI response so it is never saved to DB or delivered to visitor
+				return rest_ensure_response( array(
+					'success' => true,
+					'data'    => array(
+						'reply'           => '',
+						'waiting'         => true,
+						'is_manual'       => true,
+						'suppressed'      => true,
+						'user_message_id' => (int) ( $context['user_message_id'] ?? 0 ),
+						'created_at'      => $context['created_at'] ?? current_time( 'mysql' ),
+					),
+				) );
+			}
+		}
 
 		// Persist assistant message to database.
 		$assistant_msg_id     = 0;

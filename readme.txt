@@ -4,7 +4,7 @@ Tags: ai chatbot, chatbot, ai assistant, customer support, live chat
 Requires at least: 6.0
 Tested up to: 7.1.3
 Requires PHP: 7.4
-Stable tag: 1.2.5
+Stable tag: 1.2.6
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -198,6 +198,10 @@ Privacy Policy:
 https://openrouter.ai/privacy
 
 == Changelog ==
+
+= 1.2.6 (November 8, 2026)
+* Key: Remove the keyword matching in the decision engine. All of the decision making is now done by the AI.
+* UI: some UI adjustments on the frontend chat widget and Live Chat admin dashboard.
 
 = 1.2.5 (November 7, 2026)
 * Added: speech bubble UI for the frontend chat widget as been implemented and configured to default to enabled.

@@ -118,14 +118,16 @@ class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 			return '';
 		}
 
-		$form_instructions  = "\"show_form\": Use this action ONLY when the user expresses intent or desire that specifically matches one of the Available Forms listed below.\n";
+		$form_instructions  = "\"show_form\": Use this action ONLY when the user expresses genuine transactional intent to proceed with one of the Available Forms listed below AND the request is supported by the Knowledge Base.\n";
 		$form_instructions .= "CRITICAL RULES FOR FORMS:\n";
-		$form_instructions .= "- STRICT MATCHING: Only trigger a form if the user's inquiry specifically matches the purpose or trigger instruction of an Available Form listed below.\n";
+		$form_instructions .= "- KNOWLEDGE BASE VERIFICATION FIRST: Before triggering any form, always check the retrieved Knowledge Base and Business Information. If the user asks about a clinic, branch, location, product, or service that does NOT exist or is not supported according to the Knowledge Base (e.g. asking if you have a clinic in a city/country where you do not operate), politely inform them in plain text and NEVER trigger a form.\n";
+		$form_instructions .= "- INFORMATIONAL QUESTIONS vs. ACTION INTENT: Distinguish between a user asking a factual/informational question (e.g. 'Do you have a clinic in X?', 'Where are you located?', 'What are your hours?') versus a user expressing intent to take action (e.g. 'I want to register', 'Book an appointment', 'Can I fill out the form?'). For pure informational questions, answer factually from the Knowledge Base in plain text without forcing a form.\n";
+		$form_instructions .= "- STRICT MATCHING: Only trigger a form if the user's intent specifically matches the purpose or trigger instruction of an Available Form listed below.\n";
 		$form_instructions .= "- NEVER trigger an unrelated form. If the user asks for a quotation, quote, feedback, or any form/service not in the Available Forms list, do NOT trigger any other form (like patient registration or appointment). Instead, respond conversationally in plain text without triggering any action.\n";
-		$form_instructions .= "- When a user wants to make an appointment, schedule a viewing, or book a visit matching an available form, you MUST IMMEDIATELY trigger the \"show_form\" action.\n";
+		$form_instructions .= "- When a user genuinely wants to make an appointment, register, schedule a viewing, or book a visit matching an available form (and supported by the Knowledge Base), trigger the \"show_form\" action.\n";
 		$form_instructions .= "- Do NOT ask the user for their name, phone number, email, date, or time in conversation text. The interactive form is designed to collect these details directly!\n";
 		$form_instructions .= "- In the JSON \"reply\" field, provide a friendly and helpful invitation to open and fill out the form.\n";
-		$form_instructions .= "You MUST output EXACTLY this JSON structure:\n";
+		$form_instructions .= "When triggering a form, you MUST output EXACTLY this JSON structure:\n";
 		$form_instructions .= '{"reply": "Polite invitation message...", "action": "show_form", "form_id": "slug-of-the-form"}' . "\n\n";
 		$form_instructions .= "Available Forms to trigger:\n";
 

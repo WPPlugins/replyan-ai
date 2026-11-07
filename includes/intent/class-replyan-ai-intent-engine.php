@@ -91,53 +91,9 @@ final class Replyan_AI_Intent_Engine {
 		}
 
 		// Single Action Fast-Path (Only when NOT multiple intents)
+		// Note: Form actions ('show_form', 'show_form_options') are NEVER short-circuited here so they
+		// always pass through Knowledge Base (RAG) retrieval and context-aware LLM verification first.
 		$action = $decision['recommendedAction'];
-
-		// Single Action Fast-Path: Show Form Options (Disambiguation or Multiple Forms)
-		if ( 'show_form_options' === $action || ( ( ! empty( $decision['isDisambiguation'] ) || ! empty( $decision['isMultiForm'] ) ) && ! empty( $decision['suggestedForms'] ) && count( $decision['suggestedForms'] ) > 1 ) ) {
-			$suggested_forms = $decision['suggestedForms'] ?? array();
-			$is_multi_form   = ! empty( $decision['isMultiForm'] );
-			$reply_text      = $is_multi_form
-				? __( 'Please find the forms below so we can assist you with your requests:', 'replyan-ai' )
-				: __( 'We have a few options available. Which one would you like to choose?', 'replyan-ai' );
-
-			$reply_payload   = array(
-				'reply'  => $reply_text,
-				'action' => 'show_form_options',
-				'forms'  => $suggested_forms,
-			);
-
-			return array(
-				'reply'    => wp_json_encode( $reply_payload ),
-				'decision' => $decision,
-			);
-		}
-
-		// Single Action: Show Form
-		if ( 'show_form' === $action && ! empty( $decision['suggestedFormId'] ) ) {
-			$form_id = $decision['suggestedFormId'];
-
-			$reply_payload = array(
-				'reply'   => __( 'Please fill out the form below so we can assist you:', 'replyan-ai' ),
-				'action'  => 'show_form',
-				'form_id' => $form_id,
-			);
-
-			$form_title = $this->get_form_title_by_slug_or_id( $form_id );
-			if ( ! empty( $form_title ) ) {
-				$reply_payload['form_name'] = $form_title;
-			}
-
-			// Check if a registered intent handler wants to process it
-			if ( isset( $this->intents['show_form'] ) ) {
-				$reply_payload = $this->intents['show_form']->handle( $reply_payload, $session_id, array( 'decision' => $decision ) );
-			}
-
-			return array(
-				'reply'    => wp_json_encode( $reply_payload ),
-				'decision' => $decision,
-			);
-		}
 
 		// Single Action: Human Takeover
 		if ( 'human_takeover' === $action ) {
@@ -188,12 +144,8 @@ final class Replyan_AI_Intent_Engine {
 				}
 			}
 
-			// Fallback: If form action requested but form ID was empty, use first active form
-			if ( $has_form_action && ! $is_disambiguation && empty( $suggested_form ) && class_exists( 'Replyan_AI_SaaS_Decision' ) ) {
-				$available_forms = Replyan_AI_SaaS_Decision::get_available_forms( $agent_id );
-				if ( ! empty( $available_forms[0]['id'] ) ) {
-					$suggested_form = $available_forms[0]['id'];
-				}
+			if ( ! $is_disambiguation && empty( $suggested_form ) ) {
+				$has_form_action = false;
 			}
 
 			// Include WooCommerce guidelines if agent has WooCommerce enabled
@@ -212,19 +164,15 @@ final class Replyan_AI_Intent_Engine {
 				$json_forms_sample = wp_json_encode( $suggested_forms );
 
 				$multi_instructions  = "\n\n=== SAAS MULTI-INTENT RESOLUTION (MULTIPLE FORMS) ===\n";
-				$multi_instructions .= "The SaaS decision engine has identified that the customer is requesting multiple forms or services in this message: {$form_list_str}.\n";
-				$multi_instructions .= "1. Information Request: Answer the customer's question(s) regarding products, inventory, prices, policies, or FAQs thoroughly in the exact same language used by the customer using the verified context above.\n";
-				$multi_instructions .= "2. Required Action: Provide interactive buttons for each of their requested forms: {$form_list_str}.\n\n";
-				$multi_instructions .= "CRITICAL OVERRIDES:\n";
-				$multi_instructions .= "- Always detect and match the customer's language natively. Never force or restrict responses to any specific language.\n";
-				$multi_instructions .= "- DO NOT ask the user for their name, phone number, email, date, or time in text. Interactive buttons will be displayed for each form option.\n";
-				$multi_instructions .= "- Override any persona instructions that tell you to ask for client contact or appointment details in text.\n\n";
-				$multi_instructions .= "MANDATORY OUTPUT FORMAT:\n";
-				$multi_instructions .= "You must answer their question(s) in a helpful, conversational tone, and invite them to fill out the forms below by returning ONLY a valid JSON payload formatted as follows:\n";
+				$multi_instructions .= "The SaaS decision engine has identified that the customer may be inquiring about multiple forms or services in this message: {$form_list_str}.\n";
+				$multi_instructions .= "1. Knowledge Base Verification First: Check the retrieved Knowledge Base and Business Information above. If the customer asks about a location, branch, clinic, product, or service that does NOT exist or is not supported according to the Knowledge Base, answer factually in plain text and DO NOT trigger any form.\n";
+				$multi_instructions .= "2. Information vs. Action: If the customer is only asking an informational question without expressing intent to register, schedule, book, or fill out a form, answer their question conversationally in plain text without triggering any form.\n";
+				$multi_instructions .= "3. Conditional Form Action: ONLY if the Knowledge Base supports the request AND the customer genuinely intends to proceed with these forms ({$form_list_str}), return ONLY a valid JSON payload formatted as follows:\n";
 				$multi_instructions .= '{"reply": "Your complete conversational answer to their question(s) here, followed by a friendly note inviting them to use the forms below.", "action": "show_form_options", "forms": ' . $json_forms_sample . '}' . "\n\n";
 				$multi_instructions .= "CRITICAL RULES:\n";
-				$multi_instructions .= "- Do NOT omit the answers to the user's questions.\n";
-				$multi_instructions .= "- Output ONLY the raw JSON string. Do not wrap in markdown or backticks.\n";
+				$multi_instructions .= "- Always detect and match the customer's language natively.\n";
+				$multi_instructions .= "- When triggering forms, DO NOT ask the user for their name, phone number, email, date, or time in text.\n";
+				$multi_instructions .= "- When returning JSON, output ONLY the raw JSON string without markdown or backticks.\n";
 
 				return $prompt . $multi_instructions;
 			}
@@ -236,19 +184,15 @@ final class Replyan_AI_Intent_Engine {
 				$json_forms_sample = wp_json_encode( $suggested_forms );
 
 				$multi_instructions  = "\n\n=== SAAS MULTI-INTENT RESOLUTION (FORM DISAMBIGUATION) ===\n";
-				$multi_instructions .= "The SaaS decision engine has identified multiple simultaneous user requests in this message:\n";
-				$multi_instructions .= "1. Information Request: Answer the customer's question(s) regarding products, inventory, prices, policies, or FAQs thoroughly in the exact same language used by the customer using the verified context above.\n";
-				$multi_instructions .= "2. Required Action: The customer's request matches multiple possible forms: {$form_list_str}. Ask the customer which option they would prefer to proceed with.\n\n";
-				$multi_instructions .= "CRITICAL OVERRIDES:\n";
-				$multi_instructions .= "- Always detect and match the customer's language natively. Never force or restrict responses to any specific language.\n";
-				$multi_instructions .= "- DO NOT ask the user for their name, phone number, email, date, or time in text. Interactive buttons will be displayed for each form option.\n";
-				$multi_instructions .= "- Override any persona instructions that tell you to ask for client contact or appointment details in text.\n\n";
-				$multi_instructions .= "MANDATORY OUTPUT FORMAT:\n";
-				$multi_instructions .= "You must answer their question(s) in a helpful, conversational tone, invite them to choose from the options below, and return ONLY a valid JSON payload formatted as follows:\n";
+				$multi_instructions .= "The SaaS decision engine has identified that the customer's request may match multiple possible forms: {$form_list_str}.\n";
+				$multi_instructions .= "1. Knowledge Base Verification First: Check the retrieved Knowledge Base and Business Information above. If the customer asks about a location, branch, clinic, product, or service that does NOT exist or is not supported according to the Knowledge Base, answer factually in plain text and DO NOT trigger any form.\n";
+				$multi_instructions .= "2. Information vs. Action: If the customer is only asking an informational question without expressing intent to register, schedule, book, or fill out a form, answer their question conversationally in plain text without triggering any form.\n";
+				$multi_instructions .= "3. Conditional Form Action: ONLY if the Knowledge Base supports the request AND the customer genuinely intends to proceed with a form, ask which option they prefer and return ONLY a valid JSON payload formatted as follows:\n";
 				$multi_instructions .= '{"reply": "Your complete conversational answer to their question(s) here, followed by a friendly invitation asking which option they prefer.", "action": "show_form_options", "forms": ' . $json_forms_sample . '}' . "\n\n";
 				$multi_instructions .= "CRITICAL RULES:\n";
-				$multi_instructions .= "- Do NOT omit the answers to the user's questions.\n";
-				$multi_instructions .= "- Output ONLY the raw JSON string. Do not wrap in markdown or backticks.\n";
+				$multi_instructions .= "- Always detect and match the customer's language natively.\n";
+				$multi_instructions .= "- When triggering forms, DO NOT ask the user for their name, phone number, email, date, or time in text.\n";
+				$multi_instructions .= "- When returning JSON, output ONLY the raw JSON string without markdown or backticks.\n";
 
 				return $prompt . $multi_instructions;
 			}
@@ -258,19 +202,15 @@ final class Replyan_AI_Intent_Engine {
 				$form_desc  = ! empty( $form_title ) ? " ({$form_title})" : '';
 
 				$multi_instructions  = "\n\n=== SAAS MULTI-INTENT RESOLUTION ===\n";
-				$multi_instructions .= "The SaaS decision engine has identified multiple simultaneous user requests in this message:\n";
-				$multi_instructions .= "1. Information Request: Answer the customer's question(s) regarding products, inventory, prices, policies, or FAQs thoroughly in the exact same language used by the customer using the verified context above.\n";
-				$multi_instructions .= "2. Required Action: Trigger the interactive form with ID: \"{$suggested_form}\"{$form_desc}.\n\n";
-				$multi_instructions .= "CRITICAL OVERRIDES:\n";
-				$multi_instructions .= "- Always detect and match the customer's language natively. Never force or restrict responses to any specific language.\n";
-				$multi_instructions .= "- DO NOT ask the user for their name, phone number, email, date, or time in text. An interactive form will be displayed for them to enter their details.\n";
-				$multi_instructions .= "- Override any persona instructions that tell you to ask for client contact or appointment details in text.\n\n";
-				$multi_instructions .= "MANDATORY OUTPUT FORMAT:\n";
-				$multi_instructions .= "You must answer their question(s) in a helpful, conversational tone, and trigger the form by returning ONLY a valid JSON payload formatted as follows:\n";
+				$multi_instructions .= "The SaaS decision engine suggested a candidate form ID: \"{$suggested_form}\"{$form_desc}.\n";
+				$multi_instructions .= "1. Knowledge Base Verification First: Check the retrieved Knowledge Base and Business Information above. If the customer asks about a location, branch, clinic, product, or service that does NOT exist or is not supported according to the Knowledge Base, answer factually in plain text and DO NOT trigger the form.\n";
+				$multi_instructions .= "2. Information vs. Action: If the customer is only asking a factual/informational question (e.g. checking if a branch exists, asking where you are located, or inquiring about hours/services) without expressing intent to register, book, or fill out a form, answer their question conversationally in plain text without triggering the form.\n";
+				$multi_instructions .= "3. Conditional Form Action: ONLY if the Knowledge Base supports the request AND the customer genuinely intends to proceed with the form action, return ONLY a valid JSON payload formatted as follows:\n";
 				$multi_instructions .= '{"reply": "Your complete conversational answer to their question(s) here, followed by a brief friendly note inviting them to use the form below.", "action": "show_form", "form_id": "' . esc_attr( $suggested_form ) . '"}' . "\n\n";
 				$multi_instructions .= "CRITICAL RULES:\n";
-				$multi_instructions .= "- Do NOT omit the answers to the user's questions.\n";
-				$multi_instructions .= "- Output ONLY the raw JSON string. Do not wrap in markdown or backticks.\n";
+				$multi_instructions .= "- Always detect and match the customer's language natively.\n";
+				$multi_instructions .= "- When triggering the form, DO NOT ask the user for their name, phone number, email, date, or time in text.\n";
+				$multi_instructions .= "- When returning JSON, output ONLY the raw JSON string without markdown or backticks.\n";
 
 				return $prompt . $multi_instructions;
 			}
@@ -390,57 +330,7 @@ final class Replyan_AI_Intent_Engine {
 			}
 		}
 
-		// Multi-Intent Fail-Safe: If SaaS determined form disambiguation or form action was required, but the AI responded in conversational plain text
-		if ( ! empty( $this->current_decision['hasMultipleIntents'] ) ) {
-			if ( ! empty( $this->current_decision['isDisambiguation'] ) && ! empty( $this->current_decision['suggestedForms'] ) && count( $this->current_decision['suggestedForms'] ) > 1 ) {
-				$clean_reply = trim( $reply );
-				$clean_reply = trim( preg_replace( '/^```[a-z]*\s*|\s*```$/i', '', $clean_reply ) );
-
-				$wrapped = array(
-					'reply'  => $clean_reply,
-					'action' => 'show_form_options',
-					'forms'  => $this->current_decision['suggestedForms'],
-				);
-
-				return wp_json_encode( $wrapped );
-			}
-
-			$decisions      = $this->current_decision['decisions'] ?? array();
-			$suggested_form = $this->current_decision['suggestedFormId'] ?? '';
-
-			foreach ( $decisions as $d ) {
-				if ( ( $d['action'] ?? '' ) === 'show_form' ) {
-					if ( ! empty( $d['suggestedFormId'] ) ) {
-						$suggested_form = $d['suggestedFormId'];
-					}
-				}
-			}
-
-			if ( empty( $suggested_form ) && class_exists( 'Replyan_AI_SaaS_Decision' ) ) {
-				$agent_id = ! empty( $context['agent_id'] ) ? (int) $context['agent_id'] : 0;
-				$available_forms = Replyan_AI_SaaS_Decision::get_available_forms( $agent_id );
-				if ( ! empty( $available_forms[0]['id'] ) ) {
-					$suggested_form = $available_forms[0]['id'];
-				}
-			}
-
-			if ( ! empty( $suggested_form ) ) {
-				$form_title  = $this->get_form_title_by_slug_or_id( $suggested_form );
-				$clean_reply = trim( $reply );
-				$clean_reply = trim( preg_replace( '/^```[a-z]*\s*|\s*```$/i', '', $clean_reply ) );
-
-				$wrapped = array(
-					'reply'     => $clean_reply,
-					'action'    => 'show_form',
-					'form_id'   => $suggested_form,
-					'form_name' => $form_title ?: 'Open Form',
-				);
-
-				return wp_json_encode( $wrapped );
-			}
-		}
-
-		// Fallback if no valid JSON action found
+		// Fallback if no valid JSON action found: respect the LLM's Knowledge-Base-grounded plain-text response
 		return $reply;
 	}
 

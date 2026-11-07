@@ -288,6 +288,16 @@ final class Replyan_AI_SaaS_Meta {
 			if ( ! empty( $immediate_decision['reply'] ) ) {
 				$reply = $immediate_decision['reply'];
 
+				// Pre-delivery check for human takeover
+				$session_obj    = Replyan_AI_DB::get_session_by_id( $session_id );
+				$is_manual      = $session_obj && (int) $session_obj->is_manual_mode === 1;
+				$is_intercepted = apply_filters( 'replyan_ai_intercept_message', $is_manual, $session_id );
+
+				if ( $is_intercepted ) {
+					wp_send_json( array( 'status' => 'ok', 'message' => 'Suppressed in-flight response due to human takeover' ), 200 );
+					exit;
+				}
+
 				Replyan_AI_DB::save_message( $session_id, 'assistant', $reply );
 				do_action( 'replyan_ai_after_response', $session_id );
 
@@ -338,6 +348,19 @@ final class Replyan_AI_SaaS_Meta {
 			// Parse action details for Meta Messenger (e.g. show_form)
 			$meta_action     = self::parse_messenger_action( $reply, $session_id );
 			$message_to_send = $meta_action['text'];
+
+			// Pre-delivery check for human takeover before saving or dispatching to Meta Graph API
+			$session_obj    = Replyan_AI_DB::get_session_by_id( $session_id );
+			$is_manual      = $session_obj && (int) $session_obj->is_manual_mode === 1;
+			$is_intercepted = apply_filters( 'replyan_ai_intercept_message', $is_manual, $session_id );
+
+			if ( $is_intercepted ) {
+				if ( class_exists( 'Replyan_AI_Logs' ) ) {
+					Replyan_AI_Logs::log( 'Suppressed in-flight Meta AI response for session ' . $session_id . ' due to human takeover.' );
+				}
+				wp_send_json( array( 'status' => 'ok', 'message' => 'In-flight response suppressed due to human takeover' ), 200 );
+				exit;
+			}
 
 			// Save AI response to DB (always saves clean, human-readable text)
 			Replyan_AI_DB::save_message( $session_id, 'assistant', $message_to_send );
