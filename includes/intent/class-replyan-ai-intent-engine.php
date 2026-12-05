@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 require_once __DIR__ . '/class-replyan-ai-intent-interface.php';
 require_once __DIR__ . '/class-replyan-ai-saas-decision.php';
+require_once __DIR__ . '/class-replyan-ai-form-router.php';
 
 final class Replyan_AI_Intent_Engine {
 
@@ -26,7 +27,67 @@ final class Replyan_AI_Intent_Engine {
 	 */
 	private ?array $current_decision = null;
 
+	/**
+	 * Whether this request's reply switched the session to manual mode. The chat handler
+	 * suppresses replies for sessions in manual mode, and must not suppress the handover
+	 * message itself.
+	 */
+	private bool $takeover_started = false;
+
+	/**
+	 * The agent whose forms the system prompt listed in this request. A form the AI
+	 * names is checked against this agent's forms (see parse_response()).
+	 */
+	private ?int $prompt_agent_id = null;
+
+	/**
+	 * The form router's decision for this request's message: a form ID, '' when no form
+	 * fits, or null when it didn't run or couldn't decide (then the reply sees all the
+	 * agent's forms, as before).
+	 */
+	private ?string $form_decision = null;
+
 	private function __construct() {}
+
+	/**
+	 * The form router's decision for the current message.
+	 *
+	 * @return string|null A form ID, '' when no form fits, or null when there is no decision.
+	 */
+	public function get_form_decision(): ?string {
+		return $this->form_decision;
+	}
+
+	/**
+	 * Whether the reply produced in this request started a human takeover.
+	 *
+	 * @return bool
+	 */
+	public function takeover_started(): bool {
+		return $this->takeover_started;
+	}
+
+	/**
+	 * Switches a session to manual mode for a human takeover, and records that this
+	 * request's reply did it.
+	 *
+	 * @param string $session_id Chat session ID.
+	 */
+	private function start_takeover( string $session_id ): void {
+		if ( class_exists( 'Replyan_AI_DB' ) && ! empty( $session_id ) ) {
+			Replyan_AI_DB::set_manual_mode( $session_id, true );
+		}
+		$this->takeover_started = true;
+	}
+
+	/**
+	 * Default handover message.
+	 *
+	 * @return string
+	 */
+	private function takeover_message(): string {
+		return __( 'I have transferred you to a human agent. A team member will be with you shortly.', 'replyan-ai' );
+	}
 
 	public function register_hooks(): void {
 		add_filter( 'replyan_ai_system_prompt', array( $this, 'inject_intents_into_system_prompt' ), 99, 4 );
@@ -70,41 +131,43 @@ final class Replyan_AI_Intent_Engine {
 	 */
 	public function route_decision( string $message, string $session_id = '', int $agent_id = 0, array $history = array() ): ?array {
 		$this->current_decision = null;
+		$this->takeover_started = false;
+		$this->form_decision    = null;
 
-		if ( ! class_exists( 'Replyan_AI_SaaS_Decision' ) ) {
-			return null;
-		}
+		$decision = class_exists( 'Replyan_AI_SaaS_Decision' )
+			? Replyan_AI_SaaS_Decision::evaluate( $message, $session_id, $agent_id, $history )
+			: null;
 
-		$decision = Replyan_AI_SaaS_Decision::evaluate( $message, $session_id, $agent_id, $history );
+		if ( $decision && ! empty( $decision['recommendedAction'] ) ) {
+			// Store SaaS decision for this turn
+			$this->current_decision = $decision;
 
-		if ( ! $decision || empty( $decision['recommendedAction'] ) ) {
-			return null;
-		}
-
-		// Store SaaS decision for this turn
-		$this->current_decision = $decision;
-
-		// If SaaS recognizes multiple intents, DO NOT exit early.
-		// Return null to proceed to LLM generation so user questions are answered AND actions are triggered.
-		if ( ! empty( $decision['hasMultipleIntents'] ) ) {
-			return null;
-		}
-
-		// Single Action Fast-Path (Only when NOT multiple intents)
-		// Note: Form actions ('show_form', 'show_form_options') are NEVER short-circuited here so they
-		// always pass through Knowledge Base (RAG) retrieval and context-aware LLM verification first.
-		$action = $decision['recommendedAction'];
-
-		// Single Action: Human Takeover
-		if ( 'human_takeover' === $action ) {
-			if ( class_exists( 'Replyan_AI_DB' ) && ! empty( $session_id ) ) {
-				Replyan_AI_DB::set_manual_mode( $session_id, true );
+			// If SaaS recognizes multiple intents, DO NOT exit early: the LLM answers the
+			// questions AND triggers the actions, with the SaaS form rules in its prompt.
+			if ( ! empty( $decision['hasMultipleIntents'] ) ) {
+				return null;
 			}
 
-			return array(
-				'reply'    => __( 'I have transferred you to a human agent. A team member will be with you shortly.', 'replyan-ai' ),
-				'decision' => $decision,
-			);
+			// Single Action Fast-Path (Only when NOT multiple intents)
+			// Note: Form actions ('show_form', 'show_form_options') are NEVER short-circuited here so they
+			// always pass through Knowledge Base (RAG) retrieval and context-aware LLM verification first.
+			if ( 'human_takeover' === $decision['recommendedAction'] ) {
+				$this->start_takeover( $session_id );
+
+				return array(
+					'reply'    => $this->takeover_message(),
+					'decision' => $decision,
+					'takeover' => true,
+				);
+			}
+		}
+
+		// Decide on forms before the reply is written (see Replyan_AI_Form_Router). Only when
+		// forms can be shown at all: the forms module is active and actions aren't skipped.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$skip_intents = ! empty( $_POST['replyan_ai_skip_intents'] );
+		if ( isset( $this->intents['show_form'] ) && ! $skip_intents ) {
+			$this->form_decision = Replyan_AI_Form_Router::decide( $message, $history, $agent_id );
 		}
 
 		return null;
@@ -114,6 +177,8 @@ final class Replyan_AI_Intent_Engine {
 	 * Injects the unified intent schema into the system prompt.
 	 */
 	public function inject_intents_into_system_prompt( string $prompt, string $session_id, int $agent_id, string $message = '' ): string {
+		$this->prompt_agent_id = $agent_id;
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing
 		$skip_intents = isset( $_POST['replyan_ai_skip_intents'] ) ? sanitize_text_field( wp_unslash( $_POST['replyan_ai_skip_intents'] ) ) : '';
 		if ( ! empty( $skip_intents ) ) {
@@ -165,9 +230,9 @@ final class Replyan_AI_Intent_Engine {
 
 				$multi_instructions  = "\n\n=== SAAS MULTI-INTENT RESOLUTION (MULTIPLE FORMS) ===\n";
 				$multi_instructions .= "The SaaS decision engine has identified that the customer may be inquiring about multiple forms or services in this message: {$form_list_str}.\n";
-				$multi_instructions .= "1. Knowledge Base Verification First: Check the retrieved Knowledge Base and Business Information above. If the customer asks about a location, branch, clinic, product, or service that does NOT exist or is not supported according to the Knowledge Base, answer factually in plain text and DO NOT trigger any form.\n";
+				$multi_instructions .= "1. Knowledge Base Verification First: Check the retrieved Knowledge Base and Business Information above. If the customer asks about a location, branch, clinic, product, or service that does NOT exist or is not supported according to the Knowledge Base, answer factually in plain text and DO NOT trigger any form. Forms that are not about a specific service, such as feedback, contact, or quotation forms, need no support from the Knowledge Base.\n";
 				$multi_instructions .= "2. Information vs. Action: If the customer is only asking an informational question without expressing intent to register, schedule, book, or fill out a form, answer their question conversationally in plain text without triggering any form.\n";
-				$multi_instructions .= "3. Conditional Form Action: ONLY if the Knowledge Base supports the request AND the customer genuinely intends to proceed with these forms ({$form_list_str}), return ONLY a valid JSON payload formatted as follows:\n";
+				$multi_instructions .= "3. Form Action: If the customer wants to proceed with these forms ({$form_list_str}) and rule 1 does not apply, return ONLY a valid JSON payload in this same reply (do not ask for permission first), formatted as follows:\n";
 				$multi_instructions .= '{"reply": "Your complete conversational answer to their question(s) here, followed by a friendly note inviting them to use the forms below.", "action": "show_form_options", "forms": ' . $json_forms_sample . '}' . "\n\n";
 				$multi_instructions .= "CRITICAL RULES:\n";
 				$multi_instructions .= "- Always detect and match the customer's language natively.\n";
@@ -185,9 +250,9 @@ final class Replyan_AI_Intent_Engine {
 
 				$multi_instructions  = "\n\n=== SAAS MULTI-INTENT RESOLUTION (FORM DISAMBIGUATION) ===\n";
 				$multi_instructions .= "The SaaS decision engine has identified that the customer's request may match multiple possible forms: {$form_list_str}.\n";
-				$multi_instructions .= "1. Knowledge Base Verification First: Check the retrieved Knowledge Base and Business Information above. If the customer asks about a location, branch, clinic, product, or service that does NOT exist or is not supported according to the Knowledge Base, answer factually in plain text and DO NOT trigger any form.\n";
+				$multi_instructions .= "1. Knowledge Base Verification First: Check the retrieved Knowledge Base and Business Information above. If the customer asks about a location, branch, clinic, product, or service that does NOT exist or is not supported according to the Knowledge Base, answer factually in plain text and DO NOT trigger any form. Forms that are not about a specific service, such as feedback, contact, or quotation forms, need no support from the Knowledge Base.\n";
 				$multi_instructions .= "2. Information vs. Action: If the customer is only asking an informational question without expressing intent to register, schedule, book, or fill out a form, answer their question conversationally in plain text without triggering any form.\n";
-				$multi_instructions .= "3. Conditional Form Action: ONLY if the Knowledge Base supports the request AND the customer genuinely intends to proceed with a form, ask which option they prefer and return ONLY a valid JSON payload formatted as follows:\n";
+				$multi_instructions .= "3. Form Action: If the customer wants to proceed with a form and rule 1 does not apply, ask which option they prefer and return ONLY a valid JSON payload in this same reply, formatted as follows:\n";
 				$multi_instructions .= '{"reply": "Your complete conversational answer to their question(s) here, followed by a friendly invitation asking which option they prefer.", "action": "show_form_options", "forms": ' . $json_forms_sample . '}' . "\n\n";
 				$multi_instructions .= "CRITICAL RULES:\n";
 				$multi_instructions .= "- Always detect and match the customer's language natively.\n";
@@ -203,9 +268,9 @@ final class Replyan_AI_Intent_Engine {
 
 				$multi_instructions  = "\n\n=== SAAS MULTI-INTENT RESOLUTION ===\n";
 				$multi_instructions .= "The SaaS decision engine suggested a candidate form ID: \"{$suggested_form}\"{$form_desc}.\n";
-				$multi_instructions .= "1. Knowledge Base Verification First: Check the retrieved Knowledge Base and Business Information above. If the customer asks about a location, branch, clinic, product, or service that does NOT exist or is not supported according to the Knowledge Base, answer factually in plain text and DO NOT trigger the form.\n";
+				$multi_instructions .= "1. Knowledge Base Verification First: Check the retrieved Knowledge Base and Business Information above. If the customer asks about a location, branch, clinic, product, or service that does NOT exist or is not supported according to the Knowledge Base, answer factually in plain text and DO NOT trigger the form. Forms that are not about a specific service, such as feedback, contact, or quotation forms, need no support from the Knowledge Base.\n";
 				$multi_instructions .= "2. Information vs. Action: If the customer is only asking a factual/informational question (e.g. checking if a branch exists, asking where you are located, or inquiring about hours/services) without expressing intent to register, book, or fill out a form, answer their question conversationally in plain text without triggering the form.\n";
-				$multi_instructions .= "3. Conditional Form Action: ONLY if the Knowledge Base supports the request AND the customer genuinely intends to proceed with the form action, return ONLY a valid JSON payload formatted as follows:\n";
+				$multi_instructions .= "3. Form Action: If the customer wants to proceed with the form and rule 1 does not apply, return ONLY a valid JSON payload in this same reply (do not ask for permission first), formatted as follows:\n";
 				$multi_instructions .= '{"reply": "Your complete conversational answer to their question(s) here, followed by a brief friendly note inviting them to use the form below.", "action": "show_form", "form_id": "' . esc_attr( $suggested_form ) . '"}' . "\n\n";
 				$multi_instructions .= "CRITICAL RULES:\n";
 				$multi_instructions .= "- Always detect and match the customer's language natively.\n";
@@ -285,11 +350,38 @@ final class Replyan_AI_Intent_Engine {
 			if ( json_last_error() === JSON_ERROR_NONE && isset( $decoded['action'] ) ) {
 				$action = $decoded['action'];
 
-				// Auto-activate manual mode on human_takeover action
+				// Auto-activate manual mode on human_takeover action. The action is handled
+				// here, so return the plain reply: the widget doesn't render this JSON, and
+				// visitors would see it raw.
 				if ( 'human_takeover' === $action ) {
-					if ( class_exists( 'Replyan_AI_DB' ) && ! empty( $session_id ) ) {
-						Replyan_AI_DB::set_manual_mode( $session_id, true );
+					$this->start_takeover( $session_id );
+
+					return $this->reply_text( $decoded, $json_string, $reply, $this->takeover_message() );
+				}
+
+				// Show cards only for real forms of this agent. The AI can name a form that
+				// doesn't exist (such as a placeholder copied from its instructions), and its
+				// card would open a broken link: keep just the text then.
+				$is_form_action = 'show_form' === $action || 'show_form_options' === $action;
+				$agent_id       = null !== $this->prompt_agent_id ? $this->prompt_agent_id : (int) ( $context['agent_id'] ?? 0 );
+				$agent_forms    = $is_form_action ? Replyan_AI_SaaS_Decision::get_available_forms( $agent_id ) : array();
+				$no_form_text   = __( 'Sorry, that form is not available right now.', 'replyan-ai' );
+
+				// When the form router decided, only its form may be shown (none, if it found none).
+				if ( null !== $this->form_decision ) {
+					$decided     = $this->form_decision;
+					$agent_forms = array_values( array_filter( $agent_forms, static function ( $form ) use ( $decided ) {
+						return '' !== $decided && isset( $form['id'] ) && (string) $form['id'] === $decided;
+					} ) );
+				}
+
+				if ( 'show_form' === $action ) {
+					$form_id = $this->match_agent_form( $decoded['form_id'] ?? '', $agent_forms );
+					if ( '' === $form_id ) {
+						$this->log_unknown_form( $decoded['form_id'] ?? '', $agent_id );
+						return $this->reply_text( $decoded, $json_string, $reply, $no_form_text );
 					}
+					$decoded['form_id'] = $form_id;
 				}
 
 				// Enrich show_form with form_name if missing
@@ -305,6 +397,24 @@ final class Replyan_AI_Intent_Engine {
 					if ( ! empty( $this->current_decision['suggestedForms'] ) ) {
 						$decoded['forms'] = $this->current_decision['suggestedForms'];
 					}
+				}
+
+				if ( 'show_form_options' === $action ) {
+					$forms = array();
+					foreach ( is_array( $decoded['forms'] ?? null ) ? $decoded['forms'] : array() as $form ) {
+						$form_id = is_array( $form ) ? $this->match_agent_form( $form['id'] ?? '', $agent_forms ) : '';
+						if ( '' === $form_id ) {
+							$this->log_unknown_form( is_array( $form ) ? ( $form['id'] ?? '' ) : $form, $agent_id );
+							continue;
+						}
+						$form['id'] = $form_id;
+						$forms[]    = $form;
+					}
+
+					if ( empty( $forms ) ) {
+						return $this->reply_text( $decoded, $json_string, $reply, $no_form_text );
+					}
+					$decoded['forms'] = $forms;
 				}
 
 				// If it's a registered intent, let the intent handle any server-side logic
@@ -332,6 +442,59 @@ final class Replyan_AI_Intent_Engine {
 
 		// Fallback if no valid JSON action found: respect the LLM's Knowledge-Base-grounded plain-text response
 		return $reply;
+	}
+
+	/**
+	 * The text of an action reply, for when it is shown without the action: its
+	 * "reply" field, or else any text the AI wrote around the JSON.
+	 *
+	 * @param array  $decoded     The decoded action.
+	 * @param string $json_string The action's JSON as it appears in the reply.
+	 * @param string $reply       The AI's whole reply.
+	 * @param string $fallback    Text to use when there is none.
+	 * @return string
+	 */
+	private function reply_text( array $decoded, string $json_string, string $reply, string $fallback ): string {
+		$text = isset( $decoded['reply'] ) && is_string( $decoded['reply'] ) ? trim( $decoded['reply'] ) : '';
+		if ( '' === $text ) {
+			$text = trim( preg_replace( '/^```json|```$/i', '', trim( str_replace( $json_string, '', $reply ) ) ) );
+		}
+		return '' !== $text ? $text : $fallback;
+	}
+
+	/**
+	 * Finds a form the AI named among the agent's active forms.
+	 *
+	 * @param mixed $form_id     The form ID the AI gave (a slug).
+	 * @param array $agent_forms The agent's forms, from Replyan_AI_SaaS_Decision::get_available_forms().
+	 * @return string The form's ID as the widget links it, or '' when the agent has no such form.
+	 */
+	private function match_agent_form( $form_id, array $agent_forms ): string {
+		if ( ! is_scalar( $form_id ) || '' === trim( (string) $form_id ) ) {
+			return '';
+		}
+
+		$wanted = sanitize_title( (string) $form_id );
+		foreach ( $agent_forms as $form ) {
+			$id = isset( $form['id'] ) ? (string) $form['id'] : '';
+			if ( '' !== $id && sanitize_title( $id ) === $wanted ) {
+				return $id;
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Logs a form action dropped because the agent has no such form.
+	 *
+	 * @param mixed $form_id  The form ID the AI gave.
+	 * @param int   $agent_id The agent.
+	 */
+	private function log_unknown_form( $form_id, int $agent_id ): void {
+		if ( class_exists( 'Replyan_AI_Logs' ) ) {
+			Replyan_AI_Logs::log( 'Form card dropped: agent ' . $agent_id . ' has no active form "' . ( is_scalar( $form_id ) ? (string) $form_id : '' ) . '".' );
+		}
 	}
 
 	/**

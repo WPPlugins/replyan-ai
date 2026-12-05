@@ -75,6 +75,7 @@ PROMPT;
 		// Override settings for optimization task
 		$settings['skip_agent_prompt'] = true;
 		$settings['temperature']       = 0.3;
+		$settings['anthropic_effort']  = 'medium'; // Rewriting instructions needs more care than a chat reply.
 		$settings['max_tokens']        = max( 4000, absint( $settings['max_tokens'] ?? 0 ) );
 		$settings['timeout']           = 120;
 
@@ -125,8 +126,8 @@ PROMPT;
 		$optimized = '';
 		if ( isset( $body['choices'][0]['message']['content'] ) ) {
 			$optimized = $body['choices'][0]['message']['content'];
-		} elseif ( isset( $body['content'][0]['text'] ) ) {
-			$optimized = $body['content'][0]['text'];
+		} elseif ( isset( $body['content'] ) && is_array( $body['content'] ) ) {
+			$optimized = Replyan_AI_Anthropic::get_text( $body );
 		} elseif ( isset( $body['candidates'][0]['content']['parts'][0]['text'] ) ) {
 			$optimized = $body['candidates'][0]['content']['parts'][0]['text'];
 		}

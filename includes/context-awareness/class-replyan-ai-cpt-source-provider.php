@@ -281,7 +281,7 @@ class Replyan_AI_CPT_Source_Provider implements Replyan_AI_Source_Provider_Inter
 	 * @param mixed $value Raw meta value.
 	 * @return string|null
 	 */
-	private function format_meta_value( mixed $value ): ?string {
+	private function format_meta_value( $value ): ?string {
 		if ( is_null( $value ) ) {
 			return null;
 		}

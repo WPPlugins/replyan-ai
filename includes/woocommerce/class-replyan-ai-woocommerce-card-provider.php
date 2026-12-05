@@ -16,22 +16,118 @@ class Replyan_AI_WooCommerce_Card_Provider {
 	 */
 	public function register_hooks(): void {
 		add_filter( 'replyan_ai_parse_response', array( $this, 'parse_product_cards_in_response' ), 20, 3 );
-		add_filter( 'woocommerce_add_to_cart_product_id', array( $this, 'maybe_resolve_variation_id_for_ajax' ), 10, 1 );
+		// The chat's product cards post here (?wc-ajax=replyan_ai_add_to_cart). This used to be a
+		// global woocommerce_add_to_cart_product_id filter, which changed every add-to-cart
+		// request on the site.
+		add_action( 'wc_ajax_replyan_ai_add_to_cart', array( $this, 'ajax_add_to_cart' ) );
 	}
 
 	/**
-	 * Ensure WooCommerce AJAX add-to-cart resolves to variation ID when adding a variable product.
+	 * Add-to-cart for the chat's product cards.
 	 *
-	 * @param int $product_id Product ID.
-	 * @return int
+	 * Works like WooCommerce's own ?wc-ajax=add_to_cart, which the cards used before, but it
+	 * also takes the attribute values the visitor picked. WooCommerce's endpoint ignores
+	 * them, so a variation with an "Any ..." attribute could not be added from the chat.
+	 * Like WooCommerce's endpoint it has no nonce: it only changes the visitor's own cart.
+	 *
+	 * Sends WooCommerce's cart fragments on success, or { error, message, product_url }.
 	 */
-	public function maybe_resolve_variation_id_for_ajax( $product_id ) {
+	public function ajax_add_to_cart(): void {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
-		if ( ! empty( $_POST['variation_id'] ) ) {
-			return absint( $_POST['variation_id'] );
+		$product_id   = isset( $_POST['product_id'] ) ? absint( $_POST['product_id'] ) : 0;
+		$variation_id = isset( $_POST['variation_id'] ) ? absint( $_POST['variation_id'] ) : 0;
+		$quantity     = empty( $_POST['quantity'] ) ? 1 : wc_stock_amount( wp_unslash( $_POST['quantity'] ) );
+		$attributes   = array();
+		foreach ( $_POST as $key => $value ) {
+			if ( is_string( $key ) && 0 === strpos( $key, 'attribute_' ) && is_scalar( $value ) ) {
+				$attributes[ sanitize_title( wp_unslash( $key ) ) ] = wc_clean( wp_unslash( (string) $value ) );
+			}
 		}
 		// phpcs:enable
-		return $product_id;
+
+		$result = $this->add_to_cart( $product_id, $variation_id, $quantity, $attributes );
+
+		if ( $result['added'] ) {
+			do_action( 'woocommerce_ajax_added_to_cart', $result['product_id'] );
+			if ( 'yes' === get_option( 'woocommerce_cart_redirect_after_add' ) ) {
+				wc_add_to_cart_message( array( $result['product_id'] => $quantity ), true );
+			}
+			WC_AJAX::get_refreshed_fragments(); // Sends JSON and exits.
+			return;
+		}
+
+		wp_send_json(
+			array(
+				'error'       => true,
+				'message'     => $result['message'],
+				'product_url' => apply_filters( 'woocommerce_cart_redirect_after_error', get_permalink( $result['product_id'] ), $result['product_id'] ),
+			)
+		);
+	}
+
+	/**
+	 * Add a product or variation to the cart.
+	 *
+	 * @param int   $product_id   The product, or the variation's parent. The variation's own ID is accepted too.
+	 * @param int   $variation_id The variation, or 0 for a simple product.
+	 * @param float $quantity     Quantity.
+	 * @param array $attributes   Posted values, keyed attribute_{name}. Used only for the
+	 *                            variation's "Any ..." attributes; the others are fixed.
+	 * @return array { added: bool, product_id: int, message: string }
+	 */
+	public function add_to_cart( int $product_id, int $variation_id, $quantity, array $attributes ): array {
+		$variation = array();
+
+		if ( $variation_id ) {
+			$variation_product = wc_get_product( $variation_id );
+			if ( ! $variation_product || ! $variation_product->is_type( 'variation' ) ) {
+				return array( 'added' => false, 'product_id' => $product_id, 'message' => __( 'This product option is no longer available.', 'replyan-ai' ) );
+			}
+			$parent_id = $variation_product->get_parent_id();
+			if ( $product_id && $product_id !== $parent_id && $product_id !== $variation_id ) {
+				return array( 'added' => false, 'product_id' => $product_id, 'message' => __( 'This product option is no longer available.', 'replyan-ai' ) );
+			}
+			$product_id = $parent_id;
+
+			foreach ( $variation_product->get_variation_attributes() as $key => $value ) {
+				// An empty value is an "Any ..." attribute: the visitor's choice fills it.
+				$variation[ $key ] = '' !== $value ? $value : ( $attributes[ $key ] ?? '' );
+			}
+		}
+
+		$product = wc_get_product( $product_id );
+		if ( ! $product || 'publish' !== get_post_status( $product_id ) ) {
+			return array( 'added' => false, 'product_id' => $product_id, 'message' => __( 'This product is not available.', 'replyan-ai' ) );
+		}
+
+		$errors_before = count( wc_get_notices( 'error' ) );
+
+		$passed = apply_filters( 'woocommerce_add_to_cart_validation', true, $product_id, $quantity, $variation_id, $variation );
+		$added  = $passed && false !== WC()->cart->add_to_cart( $product_id, $quantity, $variation_id, $variation );
+
+		if ( $added ) {
+			return array( 'added' => true, 'product_id' => $product_id, 'message' => '' );
+		}
+
+		// WooCommerce explains the failure in error notices. Return the ones this request added
+		// to the chat, instead of leaving them to appear on the next page the visitor opens.
+		$notices  = wc_get_notices();
+		$errors   = isset( $notices['error'] ) ? (array) $notices['error'] : array();
+		$messages = array();
+		foreach ( array_slice( $errors, $errors_before ) as $notice ) {
+			$messages[] = wp_strip_all_tags( is_array( $notice ) ? ( $notice['notice'] ?? '' ) : (string) $notice );
+		}
+		$notices['error'] = array_slice( $errors, 0, $errors_before );
+		if ( empty( $notices['error'] ) ) {
+			unset( $notices['error'] );
+		}
+		wc_set_notices( $notices );
+
+		return array(
+			'added'      => false,
+			'product_id' => $product_id,
+			'message'    => $messages ? implode( ' ', array_filter( $messages ) ) : __( 'Could not add this product to the cart.', 'replyan-ai' ),
+		);
 	}
 
 	/**

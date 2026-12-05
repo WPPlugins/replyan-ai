@@ -11,14 +11,30 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class Replyan_Conversation_Analyzer {
 
+	/**
+	 * Analyze at once when this many messages arrived since the last analysis.
+	 * About three exchanges, so a long, active chat still gets fresh insights.
+	 */
+	const ANALYZE_EVERY = 6;
+
+	/** Otherwise analyze once the chat has been quiet this long (seconds). */
+	const IDLE_DELAY = 300;
+
+	/** The WP-Cron event for the analysis after a quiet period. Args: array( session_id ). */
+	const IDLE_HOOK = 'replyan_ai_analyze_conversation';
+
+	/** How many recent messages are sent to the AI. */
+	const MESSAGE_LIMIT = 20;
+
 	private static $scheduled_sessions = array();
 
 	public function register_hooks(): void {
 		add_action( 'replyan_ai_after_response', array( __CLASS__, 'schedule_analysis' ) );
+		add_action( self::IDLE_HOOK, array( __CLASS__, 'run_idle_analysis' ) );
 	}
 
 	/**
-	 * Schedule the analysis to run on shutdown for a given session.
+	 * After a reply: decide on shutdown whether to analyze the conversation.
 	 *
 	 * @param string $session_id The unique session identifier.
 	 */
@@ -35,8 +51,84 @@ final class Replyan_Conversation_Analyzer {
 				fastcgi_finish_request();
 			}
 
-			self::run_analysis( $session_id );
+			self::maybe_analyze( $session_id );
 		} );
+	}
+
+	/**
+	 * Analyze now, after the chat goes quiet, or not at all.
+	 *
+	 * - Nothing new since the last analysis: no AI call.
+	 * - No insight yet (the first reply), or ANALYZE_EVERY new messages: analyze now.
+	 * - Otherwise: analyze IDLE_DELAY after the last reply. Each reply moves that time,
+	 *   so a conversation's end is analyzed once, after it has finished.
+	 *
+	 * @param string $session_id The session identifier.
+	 */
+	public static function maybe_analyze( string $session_id ): void {
+		// Chat requests never fire admin_init, so make sure the 3.8 column exists.
+		if ( class_exists( 'Replyan_AI_Plugin' ) ) {
+			Replyan_AI_Plugin::instance()->maybe_create_tables();
+		}
+
+		$pending = self::pending_messages( $session_id );
+		if ( 0 === $pending['new'] ) {
+			return;
+		}
+
+		wp_clear_scheduled_hook( self::IDLE_HOOK, array( $session_id ) );
+
+		if ( ! $pending['analyzed'] || $pending['new'] >= self::ANALYZE_EVERY ) {
+			self::run_analysis( $session_id );
+			return;
+		}
+
+		wp_schedule_single_event( time() + self::IDLE_DELAY, self::IDLE_HOOK, array( $session_id ) );
+	}
+
+	/**
+	 * The WP-Cron event: the chat has been quiet for IDLE_DELAY.
+	 *
+	 * @param string $session_id The session identifier.
+	 */
+	public static function run_idle_analysis( $session_id ): void {
+		$session_id = is_scalar( $session_id ) ? (string) $session_id : '';
+		if ( '' === $session_id ) {
+			return;
+		}
+		if ( self::pending_messages( $session_id )['new'] > 0 ) {
+			self::run_analysis( $session_id );
+		}
+	}
+
+	/**
+	 * Whether the session has an insight, and how many messages came after it.
+	 *
+	 * @param string $session_id The session identifier.
+	 * @return array{analyzed: bool, new: int}
+	 */
+	private static function pending_messages( string $session_id ): array {
+		global $wpdb;
+		$insights_table = $wpdb->prefix . 'replyan_ai_conversation_insights';
+		$messages_table = $wpdb->prefix . 'replyan_ai_messages';
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$last_id = $wpdb->get_var(
+			$wpdb->prepare( "SELECT last_message_id FROM {$insights_table} WHERE session_id = %s", $session_id )
+		);
+		$new = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$messages_table} WHERE session_id = %s AND id > %d",
+				$session_id,
+				(int) $last_id
+			)
+		);
+		// phpcs:enable
+
+		return array(
+			'analyzed' => null !== $last_id,
+			'new'      => $new,
+		);
 	}
 
 	/**
@@ -50,6 +142,7 @@ final class Replyan_Conversation_Analyzer {
 			if ( empty( $messages ) ) {
 				return;
 			}
+			$last_message_id = (int) max( array_column( $messages, 'id' ) );
 
 			$categories = Replyan_Conversation_Insights::get_enabled_categories();
 			if ( empty( $categories ) ) {
@@ -70,7 +163,7 @@ final class Replyan_Conversation_Analyzer {
 				return;
 			}
 
-			Replyan_Conversation_Insights::save_or_update( $session_id, $parsed_data );
+			Replyan_Conversation_Insights::save_or_update( $session_id, $parsed_data, $last_message_id );
 
 		} catch ( Exception $e ) {
 			self::log_error( 'Analysis error: ' . $e->getMessage() );
@@ -78,7 +171,10 @@ final class Replyan_Conversation_Analyzer {
 	}
 
 	/**
-	 * Load the last 20 messages for the session.
+	 * Load the session's last MESSAGE_LIMIT messages, oldest first.
+	 *
+	 * Ordered by ID, the order they were saved in: created_at has one-second
+	 * resolution, so a question and its reply can share a timestamp.
 	 *
 	 * @param string $session_id The session identifier.
 	 * @return array
@@ -89,14 +185,15 @@ final class Replyan_Conversation_Analyzer {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$results = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT role, content FROM {$table} WHERE session_id = %s ORDER BY created_at ASC LIMIT 20",
-				$session_id
+				"SELECT id, role, content FROM {$table} WHERE session_id = %s ORDER BY id DESC LIMIT %d",
+				$session_id,
+				self::MESSAGE_LIMIT
 			),
 			ARRAY_A
 		);
 		// phpcs:enable
 
-		return $results ?: array();
+		return $results ? array_reverse( $results ) : array();
 	}
 
 	/**
@@ -199,8 +296,8 @@ Rules:
 		$reply = '';
 		if ( isset( $body['choices'][0]['message']['content'] ) ) {
 			$reply = $body['choices'][0]['message']['content'];
-		} elseif ( isset( $body['content'][0]['text'] ) ) {
-			$reply = $body['content'][0]['text'];
+		} elseif ( isset( $body['content'] ) && is_array( $body['content'] ) ) {
+			$reply = Replyan_AI_Anthropic::get_text( $body );
 		} elseif ( isset( $body['candidates'][0]['content']['parts'][0]['text'] ) ) {
 			$reply = $body['candidates'][0]['content']['parts'][0]['text'];
 		}

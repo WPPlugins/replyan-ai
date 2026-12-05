@@ -131,42 +131,15 @@ final class Replyan_Conversation_Insights {
 	}
 
 	/**
-	 * Create or update the conversation insights table.
-	 */
-	public static function create_table(): void {
-		global $wpdb;
-
-		$charset_collate = $wpdb->get_charset_collate();
-		$table_name      = $wpdb->prefix . 'replyan_ai_conversation_insights';
-
-		$sql = "CREATE TABLE {$table_name} (
-			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
-			session_id VARCHAR(64) NOT NULL,
-			category TEXT,
-			purpose TEXT,
-			sentiment VARCHAR(50),
-			sentiment_score DECIMAL(3,2),
-			emotion VARCHAR(50),
-			priority VARCHAR(50),
-			summary TEXT,
-			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-			PRIMARY KEY (id),
-			UNIQUE KEY session_id (session_id)
-		) {$charset_collate};";
-
-		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-		dbDelta( $sql );
-	}
-
-	/**
 	 * Save or update a conversation insight record for a session (UPSERT).
 	 *
-	 * @param string $session_id The unique session identifier.
-	 * @param array  $data       Associative array of insights data.
+	 * @param string $session_id      The unique session identifier.
+	 * @param array  $data            Associative array of insights data.
+	 * @param int    $last_message_id The newest message the analysis included. The analyzer
+	 *                                counts messages after it to decide when to analyze again.
 	 * @return int|false Number of rows affected, or false on error.
 	 */
-	public static function save_or_update( string $session_id, array $data ) {
+	public static function save_or_update( string $session_id, array $data, int $last_message_id = 0 ) {
 		global $wpdb;
 
 		if ( empty( $session_id ) ) {
@@ -197,6 +170,7 @@ final class Replyan_Conversation_Insights {
 				'emotion'         => $emotion,
 				'priority'        => $priority,
 				'summary'         => $summary,
+				'last_message_id' => max( 0, $last_message_id ),
 				'updated_at'      => $current_time,
 			),
 			array(
@@ -208,6 +182,7 @@ final class Replyan_Conversation_Insights {
 				'%s', // emotion
 				'%s', // priority
 				'%s', // summary
+				'%d', // last_message_id
 				'%s', // updated_at
 			)
 		);

@@ -118,54 +118,113 @@ class Replyan_AI_Logic_Forms implements Replyan_AI_Intent_Interface {
 			return '';
 		}
 
-		$form_instructions  = "\"show_form\": Use this action ONLY when the user expresses genuine transactional intent to proceed with one of the Available Forms listed below AND the request is supported by the Knowledge Base.\n";
+		// The form router has usually decided already which form, if any, the message asks
+		// for (see Replyan_AI_Form_Router). Without a decision, the AI chooses from all forms.
+		$decision = class_exists( 'Replyan_AI_Intent_Engine' ) ? Replyan_AI_Intent_Engine::instance()->get_form_decision() : null;
+
+		if ( '' === $decision ) {
+			return "\"show_form\": NOT available for this message. No form fits what the user is asking, so do NOT output any form JSON, and do not tell the user to fill out, open, or wait for a form. Help them in plain text. If they ask for a form, politely say it isn't available here and help them another way.";
+		}
+
+		if ( null !== $decision ) {
+			foreach ( $forms as $form ) {
+				if ( self::form_key( $form ) === $decision ) {
+					return $this->chosen_form_instructions( $form );
+				}
+			}
+			// The decided form isn't among these (it shouldn't happen): fall back to the full list.
+		}
+
+		$form_instructions  = "\"show_form\": Shows the user one of the Available Forms listed below, as a card they can open and fill out.\n";
 		$form_instructions .= "CRITICAL RULES FOR FORMS:\n";
-		$form_instructions .= "- KNOWLEDGE BASE VERIFICATION FIRST: Before triggering any form, always check the retrieved Knowledge Base and Business Information. If the user asks about a clinic, branch, location, product, or service that does NOT exist or is not supported according to the Knowledge Base (e.g. asking if you have a clinic in a city/country where you do not operate), politely inform them in plain text and NEVER trigger a form.\n";
-		$form_instructions .= "- INFORMATIONAL QUESTIONS vs. ACTION INTENT: Distinguish between a user asking a factual/informational question (e.g. 'Do you have a clinic in X?', 'Where are you located?', 'What are your hours?') versus a user expressing intent to take action (e.g. 'I want to register', 'Book an appointment', 'Can I fill out the form?'). For pure informational questions, answer factually from the Knowledge Base in plain text without forcing a form.\n";
-		$form_instructions .= "- STRICT MATCHING: Only trigger a form if the user's intent specifically matches the purpose or trigger instruction of an Available Form listed below.\n";
-		$form_instructions .= "- NEVER trigger an unrelated form. If the user asks for a quotation, quote, feedback, or any form/service not in the Available Forms list, do NOT trigger any other form (like patient registration or appointment). Instead, respond conversationally in plain text without triggering any action.\n";
-		$form_instructions .= "- When a user genuinely wants to make an appointment, register, schedule a viewing, or book a visit matching an available form (and supported by the Knowledge Base), trigger the \"show_form\" action.\n";
+		$form_instructions .= "- WHEN TO TRIGGER: Each Available Form has a \"When to trigger this form\" description. When the user's message matches that description (for example they want to book, register, request a quotation, or give feedback, as the form describes), trigger that form.\n";
+		$form_instructions .= "- TRIGGER IN THE SAME REPLY: Do not ask for permission first (such as 'Would you like me to open the form?') and do not only mention the form in plain text. The form card is the invitation, so output the JSON right away.\n";
+		$form_instructions .= "- INFORMATIONAL QUESTIONS vs. ACTION INTENT: If the user only asks a factual question (e.g. 'Do you have a clinic in X?', 'Where are you located?', 'What are your hours?'), answer it from the Knowledge Base in plain text without a form.\n";
+		$form_instructions .= "- KNOWLEDGE BASE CHECK: If the user wants to book or register for a clinic, branch, location, product, or service that does NOT exist according to the Knowledge Base and Business Information (e.g. a clinic in a city where you do not operate), politely tell them in plain text and do NOT trigger a form. Forms that are not about a specific service, such as feedback, contact, or quotation forms, need no support from the Knowledge Base.\n";
+		$form_instructions .= "- NO MATCHING FORM: Only use a form whose \"When to trigger this form\" description fits what the user asks for. Never stretch a form to cover a different request: for example, a registration form is NOT an appointment or booking form, and an appointment form is NOT a quotation or registration form. If none of the Available Forms fits, do NOT trigger any form. Answer in plain text without any action.\n";
 		$form_instructions .= "- Do NOT ask the user for their name, phone number, email, date, or time in conversation text. The interactive form is designed to collect these details directly!\n";
-		$form_instructions .= "- In the JSON \"reply\" field, provide a friendly and helpful invitation to open and fill out the form.\n";
-		$form_instructions .= "When triggering a form, you MUST output EXACTLY this JSON structure:\n";
-		$form_instructions .= '{"reply": "Polite invitation message...", "action": "show_form", "form_id": "slug-of-the-form"}' . "\n\n";
+		$form_instructions .= "- In the JSON \"reply\" field, provide a short, friendly invitation to fill out the form.\n";
+		$form_instructions .= "- \"form_id\" MUST be the exact Slug of one of the Available Forms below. Never invent a form or a slug.\n";
+		$form_instructions .= "When triggering a form, you MUST output EXACTLY this JSON structure, with the matching form's Slug as form_id:\n";
+		$form_instructions .= '{"reply": "Friendly invitation to fill out the form", "action": "show_form", "form_id": "<Slug of the matching form>"}' . "\n\n";
 		$form_instructions .= "Available Forms to trigger:\n";
 
 		foreach ( $forms as $form ) {
-			$form_instructions .= "- Name: {$form->name}\n";
-			$form_instructions .= "  Slug (form_id): {$form->slug}\n";
-			$form_instructions .= "  When to trigger this form: {$form->ai_instruction}\n";
-			$form_instructions .= "  Internal Description: " . ( $form->description ?: 'Please fill out this form.' ) . "\n";
-			
-			if ( class_exists( 'Replyan_AI_Form_Settings' ) ) {
-				$settings = Replyan_AI_Form_Settings::get_settings( $form->id );
-				if ( ! empty( $settings['is_appointment_settings'] ) ) {
-					$form_instructions .= "  BUSINESS RULES (You MUST enforce these before offering an appointment):\n";
-					if ( ! empty( $settings['time_range'] ) && is_array( $settings['time_range'] ) ) {
-						$form_instructions .= "    - Business Hours: {$settings['time_range'][0]} to {$settings['time_range'][1]}\n";
-					}
-					if ( ! empty( $settings['time_interval'] ) ) {
-						$form_instructions .= "    - Time slots are only available every {$settings['time_interval']} minutes.\n";
-					}
-					if ( ! empty( $settings['max_appointments_per_day'] ) ) {
-						$form_instructions .= "    - Max total appointments per day: {$settings['max_appointments_per_day']}\n";
-					}
-					if ( ! empty( $settings['max_appointments_per_slot'] ) ) {
-						$form_instructions .= "    - Max appointments per exact time slot: {$settings['max_appointments_per_slot']}\n";
-					}
-					if ( ! empty( $settings['max_appointments_per_customer'] ) ) {
-						$form_instructions .= "    - Max appointments per customer per day: {$settings['max_appointments_per_customer']}\n";
-					}
-					if ( ! empty( $settings['overlap_time_period'] ) ) {
-						$unit = ! empty( $settings['overlap_time_unit'] ) ? $settings['overlap_time_unit'] : 'minutes';
-						$form_instructions .= "    - Buffer/overlap period: There MUST be at least a {$settings['overlap_time_period']} {$unit} gap between appointments.\n";
-					}
-				}
-			}
-			$form_instructions .= "\n";
+			$form_instructions .= $this->form_details( $form ) . "\n";
 		}
 
 		return trim( $form_instructions );
+	}
+
+	/**
+	 * The form's ID as the widget links it and the AI names it: its slug, or its number.
+	 *
+	 * @param object $form A row of the forms table.
+	 * @return string
+	 */
+	private static function form_key( $form ): string {
+		return ! empty( $form->slug ) ? (string) $form->slug : (string) $form->id;
+	}
+
+	/**
+	 * Instructions when the form router chose this form for the message.
+	 *
+	 * @param object $form A row of the forms table.
+	 * @return string
+	 */
+	private function chosen_form_instructions( $form ): string {
+		$key = self::form_key( $form );
+
+		$text  = "\"show_form\": The user's latest message asks for the form \"{$form->name}\". Show it now.\n";
+		$text .= "CRITICAL RULES FOR THIS FORM:\n";
+		$text .= "- Reply in this same reply with ONLY this JSON, where \"reply\" is a short, friendly invitation to fill out the form in the user's language: {\"reply\": \"<short invitation>\", \"action\": \"show_form\", \"form_id\": \"{$key}\"}\n";
+		$text .= "- Do not ask for permission first. Do NOT ask the user for their name, phone number, email, date, or time in conversation text: the form collects these details.\n";
+		$text .= "- Only exception: if the user wants to book or register for a clinic, branch, location, product, or service that does NOT exist according to the Knowledge Base and Business Information, politely tell them in plain text and do NOT output the JSON. Forms that are not about a specific service, such as feedback, contact, or quotation forms, need no support from the Knowledge Base.\n";
+		$text .= "- Never show any other form.\n\n";
+		$text .= "The form:\n" . $this->form_details( $form );
+
+		return trim( $text );
+	}
+
+	/**
+	 * A form's details for the AI: name, slug, when to use it, and appointment rules.
+	 *
+	 * @param object $form A row of the forms table.
+	 * @return string
+	 */
+	private function form_details( $form ): string {
+		$text  = "- Name: {$form->name}\n";
+		$text .= '  Slug (form_id): ' . self::form_key( $form ) . "\n";
+		$text .= "  When to trigger this form: {$form->ai_instruction}\n";
+		$text .= '  Internal Description: ' . ( $form->description ?: 'Please fill out this form.' ) . "\n";
+
+		if ( class_exists( 'Replyan_AI_Form_Settings' ) ) {
+			$settings = Replyan_AI_Form_Settings::get_settings( $form->id );
+			if ( ! empty( $settings['is_appointment_settings'] ) ) {
+				$text .= "  BUSINESS RULES (You MUST enforce these before offering an appointment):\n";
+				if ( ! empty( $settings['time_range'] ) && is_array( $settings['time_range'] ) ) {
+					$text .= "    - Business Hours: {$settings['time_range'][0]} to {$settings['time_range'][1]}\n";
+				}
+				if ( ! empty( $settings['time_interval'] ) ) {
+					$text .= "    - Time slots are only available every {$settings['time_interval']} minutes.\n";
+				}
+				if ( ! empty( $settings['max_appointments_per_day'] ) ) {
+					$text .= "    - Max total appointments per day: {$settings['max_appointments_per_day']}\n";
+				}
+				if ( ! empty( $settings['max_appointments_per_slot'] ) ) {
+					$text .= "    - Max appointments per exact time slot: {$settings['max_appointments_per_slot']}\n";
+				}
+				if ( ! empty( $settings['max_appointments_per_customer'] ) ) {
+					$text .= "    - Max appointments per customer per day: {$settings['max_appointments_per_customer']}\n";
+				}
+				if ( ! empty( $settings['overlap_time_period'] ) ) {
+					$unit  = ! empty( $settings['overlap_time_unit'] ) ? $settings['overlap_time_unit'] : 'minutes';
+					$text .= "    - Buffer/overlap period: There MUST be at least a {$settings['overlap_time_period']} {$unit} gap between appointments.\n";
+				}
+			}
+		}
+
+		return $text;
 	}
 
 	/**

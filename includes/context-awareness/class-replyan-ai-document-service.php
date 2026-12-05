@@ -135,7 +135,7 @@ class Replyan_AI_Document_Service {
 				if ( empty( $settings['anthropic_api_key'] ) ) {
 					throw new Exception( __( 'Please configure your Anthropic API Key in AI Connection settings.', 'replyan-ai' ) );
 				}
-				$target_model = ! empty( $model ) ? $model : 'claude-3-5-haiku-20241022';
+				$target_model = ! empty( $model ) ? $model : Replyan_AI_Anthropic::MODEL_HAIKU;
 				return $this->call_anthropic_api( $settings['anthropic_api_key'], $pdf_bytes, $prompt, $target_model );
 
 			case 'openai':
@@ -327,18 +327,20 @@ class Replyan_AI_Document_Service {
 	 * @return string
 	 * @throws Exception
 	 */
-	private function call_anthropic_api( string $api_key, string $pdf_bytes, string $prompt, string $model = 'claude-3-5-haiku-20241022' ): string {
-		$clean_model = str_replace( 'anthropic/', '', $model );
+	private function call_anthropic_api( string $api_key, string $pdf_bytes, string $prompt, string $model = Replyan_AI_Anthropic::MODEL_HAIKU ): string {
+		$clean_model = Replyan_AI_Anthropic::normalize_model( str_replace( 'anthropic/', '', $model ) );
 		if ( empty( $clean_model ) ) {
-			$clean_model = 'claude-3-5-haiku-20241022';
+			$clean_model = Replyan_AI_Anthropic::MODEL_HAIKU;
 		}
 
 		$base64_data = base64_encode( $pdf_bytes ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
 
+		// max_tokens leaves room for thinking, which counts toward the limit.
 		$payload = array(
-			'model'      => $clean_model,
-			'max_tokens' => 8192,
-			'messages'   => array(
+			'model'         => $clean_model,
+			'max_tokens'    => 16000,
+			'output_config' => array( 'effort' => 'low' ),
+			'messages'      => array(
 				array(
 					'role'    => 'user',
 					'content' => array(
@@ -359,18 +361,7 @@ class Replyan_AI_Document_Service {
 			),
 		);
 
-		$response = wp_remote_post(
-			'https://api.anthropic.com/v1/messages',
-			array(
-				'timeout' => 300,
-				'headers' => array(
-					'x-api-key'         => $api_key,
-					'anthropic-version' => '2023-06-01',
-					'Content-Type'      => 'application/json',
-				),
-				'body'    => wp_json_encode( $payload ),
-			)
-		);
+		$response = Replyan_AI_Anthropic::post( $api_key, $payload, 300 );
 
 		if ( is_wp_error( $response ) ) {
 			throw new Exception( 'Anthropic API connection error: ' . $response->get_error_message() );
@@ -379,13 +370,17 @@ class Replyan_AI_Document_Service {
 		$status = wp_remote_retrieve_response_code( $response );
 		$raw    = wp_remote_retrieve_body( $response );
 		$data   = json_decode( $raw, true );
+		$text   = is_array( $data ) ? trim( Replyan_AI_Anthropic::get_text( $data ) ) : '';
 
-		if ( 200 !== $status || empty( $data['content'][0]['text'] ) ) {
-			$err_msg = $data['error']['message'] ?? 'Anthropic extraction failed with HTTP ' . $status;
+		if ( 200 !== $status || '' === $text ) {
+			$err_msg = $data['error']['message'] ?? ( is_array( $data ) ? Replyan_AI_Anthropic::get_error( $data ) : '' );
+			if ( '' === $err_msg ) {
+				$err_msg = 'Anthropic extraction failed with HTTP ' . $status;
+			}
 			throw new Exception( 'Anthropic Error: ' . $err_msg );
 		}
 
-		return trim( (string) $data['content'][0]['text'] );
+		return $text;
 	}
 
 	/**
@@ -454,54 +449,12 @@ class Replyan_AI_Document_Service {
 
 		$docs_table = $wpdb->prefix . 'replyan_ai_agent_documents';
 
-		// 1. Insert or update document record
-		if ( $doc_id > 0 ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$wpdb->update(
-				$docs_table,
-				array(
-					'title'      => $title,
-					'content'    => $content,
-					'status'     => 'ready',
-					'updated_at' => current_time( 'mysql' ),
-				),
-				array(
-					'id'       => $doc_id,
-					'agent_id' => $agent_id,
-				),
-				array( '%s', '%s', '%s', '%s' ),
-				array( '%d', '%d' )
-			);
-
-			// Delete existing vector chunks for re-indexing
-			$this->vector_storage->delete_chunks( $doc_id, 'document' );
-		} else {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$wpdb->insert(
-				$docs_table,
-				array(
-					'agent_id'    => $agent_id,
-					'title'       => $title,
-					'file_name'   => $file_name,
-					'file_size'   => $file_size,
-					'content'     => $content,
-					'status'      => 'ready',
-					'chunk_count' => 0,
-					'created_at'  => current_time( 'mysql' ),
-					'updated_at'  => current_time( 'mysql' ),
-				),
-				array( '%d', '%s', '%s', '%d', '%s', '%s', '%d', '%s', '%s' )
-			);
-
-			$doc_id = (int) $wpdb->insert_id;
+		if ( $doc_id > 0 && ! $this->agent_owns_document( $agent_id, $doc_id ) ) {
+			throw new Exception( __( 'Document not found.', 'replyan-ai' ) );
 		}
 
-		// 2. Chunking & Vector Embeddings
-		$cleaner       = new Replyan_AI_Content_Cleaner();
-		$clean_content = $cleaner->clean( $content );
-		$chunker       = new Replyan_AI_Content_Chunker();
-		$chunks        = $chunker->chunk( $clean_content );
-
+		// 1. Chunk and embed everything before writing anything. If an embedding call
+		// fails, the saved document and its chunks stay as they were.
 		$settings        = Replyan_AI_Settings::get();
 		$custom_provider = ! empty( $data['embedding_provider'] ) ? sanitize_text_field( $data['embedding_provider'] ) : '';
 		$custom_model    = ! empty( $data['embedding_model'] ) ? sanitize_text_field( $data['embedding_model'] ) : '';
@@ -512,57 +465,220 @@ class Replyan_AI_Document_Service {
 		if ( ! empty( $custom_model ) ) {
 			$settings['embedding_model'] = $custom_model;
 		}
+
+		$embedding_service = new Replyan_AI_Embedding_Service( $settings );
+		$texts             = $this->chunk_texts( $content );
+
+		try {
+			$vectors = $embedding_service->generate_all( $texts );
+		} catch ( Exception $e ) {
+			error_log( 'Replyan AI Document Embedding Error: ' . $e->getMessage() );
+			throw new Exception( __( 'Embedding failed: ', 'replyan-ai' ) . $e->getMessage() );
+		}
+
+		// 2. Write the document row and swap its chunks in one transaction.
+		$saved = $this->vector_storage->transaction(
+			function () use ( $wpdb, $docs_table, $agent_id, $title, $file_name, $file_size, $content, $texts, $vectors, $embedding_service, &$doc_id ) {
+				if ( $doc_id > 0 ) {
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+					$written = $wpdb->update(
+						$docs_table,
+						array(
+							'title'      => $title,
+							'content'    => $content,
+							'status'     => 'ready',
+							'updated_at' => current_time( 'mysql' ),
+						),
+						array(
+							'id'       => $doc_id,
+							'agent_id' => $agent_id,
+						),
+						array( '%s', '%s', '%s', '%s' ),
+						array( '%d', '%d' )
+					);
+				} else {
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+					$written = $wpdb->insert(
+						$docs_table,
+						array(
+							'agent_id'    => $agent_id,
+							'title'       => $title,
+							'file_name'   => $file_name,
+							'file_size'   => $file_size,
+							'content'     => $content,
+							'status'      => 'ready',
+							'chunk_count' => 0,
+							'created_at'  => current_time( 'mysql' ),
+							'updated_at'  => current_time( 'mysql' ),
+						),
+						array( '%d', '%s', '%s', '%d', '%s', '%s', '%d', '%s', '%s' )
+					);
+
+					$doc_id = (int) $wpdb->insert_id;
+				}
+
+				if ( false === $written || $doc_id <= 0 ) {
+					return false;
+				}
+
+				// Saving sets the document to "ready", so its chunks are active.
+				$rows = $this->build_rows( $doc_id, $agent_id, $title, $texts, $vectors, $embedding_service->get_model_key(), 1 );
+
+				return $this->vector_storage->delete_chunks( $doc_id, 'document' )
+					&& $this->vector_storage->insert_chunks( $rows )
+					&& $this->set_chunk_count( $doc_id, count( $rows ) );
+			}
+		);
+
+		if ( ! $saved ) {
+			error_log( 'Replyan AI Document Save Error: ' . $wpdb->last_error );
+			throw new Exception( __( 'The document could not be saved. Nothing was changed.', 'replyan-ai' ) );
+		}
+
+		// Keep the embedding provider chosen for this upload, now that it has worked.
 		if ( ! empty( $custom_provider ) || ! empty( $custom_model ) ) {
 			update_option( Replyan_AI_Settings::OPTION_NAME, $settings );
 		}
 
-		$embedding_service = new Replyan_AI_Embedding_Service( $settings );
-		$saved_chunk_count = 0;
+		wp_cache_delete( 'replyan_ai_has_chunks', 'replyan_ai' );
 
-		foreach ( $chunks as $i => $chunk ) {
-			$chunk_text = is_array( $chunk ) ? ( $chunk['content'] ?? '' ) : (string) $chunk;
-			if ( empty( trim( $chunk_text ) ) ) {
-				continue;
-			}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (array) $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$docs_table} WHERE id = %d", $doc_id ), ARRAY_A );
+	}
 
-			try {
-				$vector = $embedding_service->generate( $chunk_text );
-			} catch ( Exception $e ) {
-				error_log( 'Replyan AI Document Embedding Error: ' . $e->getMessage() );
-				throw new Exception( __( 'Embedding failed: ', 'replyan-ai' ) . $e->getMessage() );
-			}
+	/**
+	 * Embeds a saved document again with the current embedding model, keeping its agent
+	 * and active state. The knowledge base sync uses this after the model changes.
+	 *
+	 * @param int                               $doc_id            Document ID.
+	 * @param Replyan_AI_Embedding_Service|null $embedding_service Service to use; defaults to the saved settings.
+	 * @return int Number of chunks saved.
+	 * @throws Exception If the document is missing, or embedding or saving fails. The old
+	 *                   chunks are then kept.
+	 */
+	public function reindex_document( int $doc_id, ?Replyan_AI_Embedding_Service $embedding_service = null ): int {
+		global $wpdb;
 
-			$checksum = hash( 'sha256', $title . $chunk_text );
+		$docs_table = $wpdb->prefix . 'replyan_ai_agent_documents';
 
-			$this->vector_storage->save_chunk(
-				array(
-					'post_id'     => $doc_id,
-					'agent_id'    => $agent_id,
-					'chunk_index' => $i,
-					'post_type'   => 'document',
-					'title'       => $title,
-					'url'         => '',
-					'content'     => $chunk_text,
-					'embedding'   => $vector,
-					'token_count' => $chunker->estimate_tokens( $chunk_text ),
-					'checksum'    => $checksum,
-				)
-			);
-			$saved_chunk_count++;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$doc = $wpdb->get_row( $wpdb->prepare( "SELECT id, agent_id, title, content, status FROM {$docs_table} WHERE id = %d", $doc_id ), ARRAY_A );
+		if ( empty( $doc ) ) {
+			throw new Exception( __( 'Document not found.', 'replyan-ai' ) );
 		}
 
-		// Update total chunks on document
+		$embedding_service = $embedding_service ?? new Replyan_AI_Embedding_Service();
+		$texts             = $this->chunk_texts( (string) $doc['content'] );
+		$vectors           = $embedding_service->generate_all( $texts );
+		$is_active         = 'inactive' === $doc['status'] ? 0 : 1;
+		$rows              = $this->build_rows( $doc_id, (int) $doc['agent_id'], (string) $doc['title'], $texts, $vectors, $embedding_service->get_model_key(), $is_active );
+
+		$saved = $this->vector_storage->transaction(
+			function () use ( $doc_id, $rows ) {
+				return $this->vector_storage->delete_chunks( $doc_id, 'document' )
+					&& $this->vector_storage->insert_chunks( $rows )
+					&& $this->set_chunk_count( $doc_id, count( $rows ) );
+			}
+		);
+
+		if ( ! $saved ) {
+			throw new Exception( 'Could not save the chunks. ' . $wpdb->last_error );
+		}
+
+		return count( $rows );
+	}
+
+	/**
+	 * Cleans and chunks document text, dropping empty chunks.
+	 *
+	 * @param string $content Document text.
+	 * @return string[] Chunk texts, keyed by chunk index.
+	 */
+	private function chunk_texts( string $content ): array {
+		$cleaner = new Replyan_AI_Content_Cleaner();
+		$chunker = new Replyan_AI_Content_Chunker();
+		$texts   = array();
+
+		foreach ( $chunker->chunk( $cleaner->clean( $content ) ) as $i => $chunk ) {
+			$chunk_text = is_array( $chunk ) ? ( $chunk['content'] ?? '' ) : (string) $chunk;
+			if ( '' !== trim( $chunk_text ) ) {
+				$texts[ $i ] = $chunk_text;
+			}
+		}
+
+		return $texts;
+	}
+
+	/**
+	 * Builds chunk rows for a document.
+	 *
+	 * @param int      $doc_id    Document ID.
+	 * @param int      $agent_id  Owning agent (0 = all agents).
+	 * @param string   $title     Document title.
+	 * @param string[] $texts     Chunk texts, keyed by chunk index.
+	 * @param array[]  $vectors   Vectors with the same keys.
+	 * @param string   $model_key Embedding model key.
+	 * @param int      $is_active 1 for active, 0 for inactive.
+	 * @return array[]
+	 */
+	private function build_rows( int $doc_id, int $agent_id, string $title, array $texts, array $vectors, string $model_key, int $is_active ): array {
+		$chunker = new Replyan_AI_Content_Chunker();
+		$rows    = array();
+
+		foreach ( $texts as $i => $chunk_text ) {
+			$rows[] = array(
+				'post_id'         => $doc_id,
+				'agent_id'        => $agent_id,
+				'chunk_index'     => $i,
+				'post_type'       => 'document',
+				'title'           => $title,
+				'url'             => '',
+				'content'         => $chunk_text,
+				'embedding'       => $vectors[ $i ],
+				'token_count'     => $chunker->estimate_tokens( $chunk_text ),
+				'checksum'        => hash( 'sha256', $title . $chunk_text ),
+				'embedding_model' => $model_key,
+				'is_active'       => $is_active,
+			);
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * Stores a document's chunk count.
+	 *
+	 * @param int $doc_id Document ID.
+	 * @param int $count  Number of chunks.
+	 * @return bool False on a database error.
+	 */
+	private function set_chunk_count( int $doc_id, int $count ): bool {
+		global $wpdb;
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->update(
-			$docs_table,
-			array( 'chunk_count' => $saved_chunk_count ),
+		return false !== $wpdb->update(
+			$wpdb->prefix . 'replyan_ai_agent_documents',
+			array( 'chunk_count' => $count ),
 			array( 'id' => $doc_id ),
 			array( '%d' ),
 			array( '%d' )
 		);
+	}
+
+	/**
+	 * Whether a document belongs to an agent.
+	 *
+	 * @param int $agent_id Agent ID (0 = documents shared by all agents).
+	 * @param int $doc_id   Document ID.
+	 * @return bool
+	 */
+	private function agent_owns_document( int $agent_id, int $doc_id ): bool {
+		global $wpdb;
+
+		$docs_table = $wpdb->prefix . 'replyan_ai_agent_documents';
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		return (array) $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$docs_table} WHERE id = %d", $doc_id ), ARRAY_A );
+		return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$docs_table} WHERE id = %d AND agent_id = %d", $doc_id, $agent_id ) );
 	}
 
 	/**
@@ -590,44 +706,52 @@ class Replyan_AI_Document_Service {
 	 * @param int    $agent_id
 	 * @param int    $doc_id
 	 * @param string $new_status 'ready' or 'inactive'.
-	 * @return bool
+	 * @return bool False if the document isn't the agent's or the update failed.
 	 */
 	public function toggle_status( int $agent_id, int $doc_id, string $new_status ): bool {
 		global $wpdb;
+
+		if ( ! $this->agent_owns_document( $agent_id, $doc_id ) ) {
+			return false;
+		}
 
 		$docs_table   = $wpdb->prefix . 'replyan_ai_agent_documents';
 		$chunks_table = $wpdb->prefix . 'replyan_ai_knowledge_chunks';
 
 		$valid_status = in_array( $new_status, array( 'ready', 'inactive' ), true ) ? $new_status : 'ready';
 
-		// If inactive, set agent_id to negative value in chunks table to exclude from vector search
-		$chunk_agent_id = 'inactive' === $valid_status ? ( -1 * abs( $agent_id ) ) : abs( $agent_id );
+		// Search skips chunks with is_active = 0. The chunks keep their agent_id: the old
+		// approach of writing a negative agent_id into the unsigned column stored 0,
+		// which shared the document with every agent.
+		return $this->vector_storage->transaction(
+			function () use ( $wpdb, $docs_table, $chunks_table, $agent_id, $doc_id, $valid_status ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$doc_updated = $wpdb->update(
+					$docs_table,
+					array( 'status' => $valid_status ),
+					array(
+						'id'       => $doc_id,
+						'agent_id' => $agent_id,
+					),
+					array( '%s' ),
+					array( '%d', '%d' )
+				);
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->update(
-			$docs_table,
-			array( 'status' => $valid_status ),
-			array(
-				'id'       => $doc_id,
-				'agent_id' => $agent_id,
-			),
-			array( '%s' ),
-			array( '%d', '%d' )
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$chunks_updated = $wpdb->update(
+					$chunks_table,
+					array( 'is_active' => 'inactive' === $valid_status ? 0 : 1 ),
+					array(
+						'post_id'   => $doc_id,
+						'post_type' => 'document',
+					),
+					array( '%d' ),
+					array( '%d', '%s' )
+				);
+
+				return false !== $doc_updated && false !== $chunks_updated;
+			}
 		);
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->update(
-			$chunks_table,
-			array( 'agent_id' => $chunk_agent_id ),
-			array(
-				'post_id'   => $doc_id,
-				'post_type' => 'document',
-			),
-			array( '%d' ),
-			array( '%d', '%s' )
-		);
-
-		return true;
 	}
 
 	/**
@@ -640,22 +764,28 @@ class Replyan_AI_Document_Service {
 	public function delete_document( int $agent_id, int $doc_id ): bool {
 		global $wpdb;
 
+		// Without this check, a wrong agent ID deleted another agent's chunks and left
+		// its document row behind.
+		if ( ! $this->agent_owns_document( $agent_id, $doc_id ) ) {
+			return false;
+		}
+
 		$docs_table = $wpdb->prefix . 'replyan_ai_agent_documents';
 
-		// 1. Delete vector chunks
-		$this->vector_storage->delete_chunks( $doc_id, 'document' );
+		return $this->vector_storage->transaction(
+			function () use ( $wpdb, $docs_table, $agent_id, $doc_id ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$deleted = $wpdb->delete(
+					$docs_table,
+					array(
+						'id'       => $doc_id,
+						'agent_id' => $agent_id,
+					),
+					array( '%d', '%d' )
+				);
 
-		// 2. Delete document row
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->delete(
-			$docs_table,
-			array(
-				'id'       => $doc_id,
-				'agent_id' => $agent_id,
-			),
-			array( '%d', '%d' )
+				return false !== $deleted && $this->vector_storage->delete_chunks( $doc_id, 'document' );
+			}
 		);
-
-		return true;
 	}
 }

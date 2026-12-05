@@ -330,8 +330,8 @@ final class Replyan_AI_SaaS_Meta {
 		$reply = '';
 		if ( isset( $body['choices'][0]['message']['content'] ) ) {
 			$reply = $body['choices'][0]['message']['content'];
-		} elseif ( isset( $body['content'][0]['text'] ) ) {
-			$reply = $body['content'][0]['text'];
+		} elseif ( isset( $body['content'] ) && is_array( $body['content'] ) ) {
+			$reply = Replyan_AI_Anthropic::get_text( $body );
 		} elseif ( isset( $body['candidates'][0]['content']['parts'][0]['text'] ) ) {
 			$reply = $body['candidates'][0]['content']['parts'][0]['text'];
 		}

@@ -16,29 +16,6 @@ final class Replyan_AI_Notes {
 	}
 
 	/**
-	 * Create the notes table.
-	 */
-	public static function create_table(): void {
-		global $wpdb;
-		$charset_collate = $wpdb->get_charset_collate();
-		$table           = $wpdb->prefix . 'replyan_ai_notes';
-
-		$sql = "CREATE TABLE {$table} (
-			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
-			session_id VARCHAR(64) NOT NULL,
-			author VARCHAR(255) NOT NULL,
-			text LONGTEXT NOT NULL,
-			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			PRIMARY KEY  (id),
-			KEY session_id (session_id),
-			KEY created_at (created_at)
-		) {$charset_collate};";
-
-		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-		dbDelta( $sql );
-	}
-
-	/**
 	 * Get notes for a session.
 	 *
 	 * @param string $session_id Session identifier.

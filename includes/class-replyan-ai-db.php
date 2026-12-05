@@ -275,6 +275,160 @@ final class Replyan_AI_DB {
 		if ( class_exists( 'Replyan_AI_Context_Awareness_DB' ) ) {
 			Replyan_AI_Context_Awareness_DB::create_table();
 		}
+
+		self::create_pro_tables();
+	}
+
+	/**
+	 * Create the tables used by Pro features: notes, leads, forms and conversation insights.
+	 *
+	 * They are created on every plan. Free code reads some of them (the Live Chat
+	 * session list joins the insights table, and the dashboard counts leads and form
+	 * submissions), and a site that activates Pro later needs them right away.
+	 * The license gates the features, not the tables.
+	 */
+	public static function create_pro_tables(): void {
+		global $wpdb;
+
+		$charset_collate   = $wpdb->get_charset_collate();
+		$notes_table       = $wpdb->prefix . 'replyan_ai_notes';
+		$leads_table       = $wpdb->prefix . 'replyan_ai_leads';
+		$insights_table    = $wpdb->prefix . 'replyan_ai_conversation_insights';
+		$table_forms       = $wpdb->prefix . 'replyan_forms';
+		$table_fields      = $wpdb->prefix . 'replyan_form_fields';
+		$table_submissions = $wpdb->prefix . 'replyan_form_submissions';
+		$table_agent_forms = $wpdb->prefix . 'replyan_agent_forms';
+		$table_settings    = $wpdb->prefix . 'replyan_form_settings';
+
+		$sql_notes = "CREATE TABLE {$notes_table} (
+			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+			session_id VARCHAR(64) NOT NULL,
+			author VARCHAR(255) NOT NULL,
+			text LONGTEXT NOT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY  (id),
+			KEY session_id (session_id),
+			KEY created_at (created_at)
+		) {$charset_collate};";
+
+		$sql_leads = "CREATE TABLE {$leads_table} (
+			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+			session_id VARCHAR(64) NOT NULL,
+			first_name VARCHAR(100) DEFAULT '',
+			last_name VARCHAR(100) DEFAULT '',
+			email VARCHAR(255) DEFAULT '',
+			phone VARCHAR(50) DEFAULT '',
+			address TEXT,
+			postal_code VARCHAR(20) DEFAULT '',
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY  (id),
+			UNIQUE KEY session_id (session_id)
+		) {$charset_collate};";
+
+		$sql_insights = "CREATE TABLE {$insights_table} (
+			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+			session_id VARCHAR(64) NOT NULL,
+			category TEXT,
+			purpose TEXT,
+			sentiment VARCHAR(50),
+			sentiment_score DECIMAL(3,2),
+			emotion VARCHAR(50),
+			priority VARCHAR(50),
+			summary TEXT,
+			last_message_id BIGINT(20) UNSIGNED NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+			PRIMARY KEY (id),
+			UNIQUE KEY session_id (session_id)
+		) {$charset_collate};";
+
+		$sql_forms = "CREATE TABLE {$table_forms} (
+			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+			name VARCHAR(191) NOT NULL,
+			slug VARCHAR(191) NOT NULL,
+			description TEXT DEFAULT NULL,
+			ai_instruction TEXT DEFAULT NULL,
+			button_text VARCHAR(191) DEFAULT NULL,
+			success_message TEXT DEFAULT NULL,
+			status VARCHAR(20) NOT NULL DEFAULT 'active',
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY  (id),
+			UNIQUE KEY slug (slug),
+			KEY status (status)
+		) {$charset_collate};
+
+		CREATE TABLE {$table_fields} (
+			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+			form_id BIGINT(20) UNSIGNED NOT NULL,
+			label VARCHAR(191) NOT NULL,
+			field_key VARCHAR(191) NOT NULL,
+			type VARCHAR(50) NOT NULL,
+			placeholder VARCHAR(191) DEFAULT NULL,
+			help_text TEXT DEFAULT NULL,
+			options LONGTEXT DEFAULT NULL,
+			is_required TINYINT(1) NOT NULL DEFAULT 0,
+			sort_order INT(11) NOT NULL DEFAULT 0,
+			validation_rules LONGTEXT DEFAULT NULL,
+			ai_extract_hint TEXT DEFAULT NULL,
+			status VARCHAR(20) NOT NULL DEFAULT 'active',
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY  (id),
+			KEY form_id (form_id),
+			KEY field_key (field_key),
+			KEY sort_order (sort_order)
+		) {$charset_collate};
+
+		CREATE TABLE {$table_submissions} (
+			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+			form_id BIGINT(20) UNSIGNED NOT NULL,
+			session_id VARCHAR(191) DEFAULT NULL,
+			user_id BIGINT(20) UNSIGNED DEFAULT NULL,
+			agent_id BIGINT(20) UNSIGNED DEFAULT NULL,
+			`values` LONGTEXT NOT NULL,
+			source VARCHAR(50) NOT NULL DEFAULT 'chat',
+			status VARCHAR(20) NOT NULL DEFAULT 'new',
+			ip_address VARCHAR(100) DEFAULT NULL,
+			user_agent TEXT DEFAULT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY  (id),
+			KEY form_id (form_id),
+			KEY session_id (session_id),
+			KEY user_id (user_id),
+			KEY agent_id (agent_id),
+			KEY status (status),
+			KEY created_at (created_at)
+		) {$charset_collate};
+
+		CREATE TABLE {$table_agent_forms} (
+			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+			agent_id BIGINT(20) UNSIGNED NOT NULL,
+			form_id BIGINT(20) UNSIGNED NOT NULL,
+			is_default TINYINT(1) NOT NULL DEFAULT 0,
+			sort_order INT(11) NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY  (id),
+			KEY agent_id (agent_id),
+			KEY form_id (form_id),
+			KEY is_default (is_default)
+		) {$charset_collate};
+
+		CREATE TABLE {$table_settings} (
+			form_id BIGINT(20) UNSIGNED NOT NULL,
+			setting_key VARCHAR(50) NOT NULL,
+			setting_value LONGTEXT,
+			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+			PRIMARY KEY (form_id, setting_key)
+		) {$charset_collate};";
+
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		dbDelta( $sql_notes );
+		dbDelta( $sql_leads );
+		dbDelta( $sql_insights );
+		dbDelta( $sql_forms );
 	}
 
 	/**
@@ -467,6 +621,11 @@ final class Replyan_AI_DB {
 			),
 			ARRAY_A
 		);
+
+		// A failed query returns null. Show an empty list instead of warning on the loop below.
+		if ( ! is_array( $sessions ) ) {
+			$sessions = array();
+		}
 
 		// Attach last message preview and agent name to each session.
 		$msg_table   = $wpdb->prefix . 'replyan_ai_messages';

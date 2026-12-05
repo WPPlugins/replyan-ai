@@ -15,6 +15,13 @@ final class Replyan_AI_Settings {
 	public const SETTINGS_GROUP = 'replyan_ai_settings_group';
 	public const SETTINGS_PAGE = 'replyan-ai';
 
+	/**
+	 * Minimum cosine similarity for a vector match to enter the AI context. It matches
+	 * the value the retrieval code was tuned to: with current embedding models, even
+	 * relevant text rarely scores above 0.5.
+	 */
+	public const DEFAULT_SIMILARITY_THRESHOLD = 0.22;
+
 	public static function defaults(): array {
 		return array(
 			'enabled'          => '1',
@@ -43,7 +50,7 @@ final class Replyan_AI_Settings {
 			'default_agent_id' => 0,
 			'embedding_provider' => '',
 			'embedding_model'    => '',
-			'similarity_threshold' => 0.75,
+			'similarity_threshold' => self::DEFAULT_SIMILARITY_THRESHOLD,
 			'knowledge_sources'  => array( 'post', 'page' ),
 			'index_permalinks'   => '1',
 			'cpt_fields_config'  => array(),
@@ -88,13 +95,9 @@ final class Replyan_AI_Settings {
 			'gpt-4.1'                     => __( 'GPT-4.1', 'replyan-ai' ),
 			'gpt-5'                       => __( 'GPT-5', 'replyan-ai' ),
 			'gpt-5-mini'                  => __( 'GPT-5 mini', 'replyan-ai' ),
-			'claude-4-opus'               => __( 'Claude 4 Opus', 'replyan-ai' ),
-			'claude-4-sonnet'             => __( 'Claude 4 Sonnet', 'replyan-ai' ),
-			'claude-4-haiku'              => __( 'Claude 4 Haiku', 'replyan-ai' ),
-			'claude-3-5-sonnet-20240620'  => __( 'Claude 3.5 Sonnet', 'replyan-ai' ),
-			'claude-3-opus-20240229'      => __( 'Claude 3 Opus', 'replyan-ai' ),
-			'claude-3-sonnet-20240229'    => __( 'Claude 3 Sonnet', 'replyan-ai' ),
-			'claude-3-haiku-20240307'     => __( 'Claude 3 Haiku', 'replyan-ai' ),
+			'claude-opus-5-5'             => __( 'Claude Opus 5.5', 'replyan-ai' ),
+			'claude-sonnet-5-5'           => __( 'Claude Sonnet 5.5', 'replyan-ai' ),
+			'claude-haiku-5-5'            => __( 'Claude Haiku 5.5', 'replyan-ai' ),
 			'gemini-2.0-flash'            => __( 'Gemini 2.0 Flash', 'replyan-ai' ),
 			'gemini-2.5-flash'            => __( 'Gemini 2.5 Flash', 'replyan-ai' ),
 			'gemini-2.5-pro'              => __( 'Gemini 2.5 Pro', 'replyan-ai' ),

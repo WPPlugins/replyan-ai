@@ -11,6 +11,18 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class Replyan_AI_Embedding_Service {
 
+	/** Gemini embedding model. text-embedding-004 and embedding-001 are shut down. */
+	public const GEMINI_MODEL = 'gemini-embedding-001';
+
+	/**
+	 * Vector size requested from Gemini. Its default, 3072, makes each stored vector four
+	 * times larger than needed and slows the in-PHP search.
+	 */
+	public const GEMINI_DIMENSIONS = 768;
+
+	/** Retired or prefixed Gemini model IDs that may still be saved in settings. */
+	private const GEMINI_RETIRED_MODELS = array( 'text-embedding-004', 'embedding-001', 'embedding-gecko-001' );
+
 	private string $provider;
 	private string $model;
 	private array  $settings;
@@ -34,18 +46,51 @@ class Replyan_AI_Embedding_Service {
 				}
 			} elseif ( ! empty( $this->settings['gemini_api_key'] ) ) {
 				$this->provider = 'gemini';
-				if ( empty( $this->model ) ) {
-					$this->model = 'text-embedding-004';
-				}
 			}
 		}
+
+		if ( 'gemini' === $this->provider ) {
+			$this->model = self::normalize_gemini_model( $this->model );
+		}
+	}
+
+	/**
+	 * Maps a saved Gemini embedding model to one the API still serves.
+	 *
+	 * @param string $model Saved model ID, possibly with a "google/" or "models/" prefix.
+	 * @return string
+	 */
+	public static function normalize_gemini_model( string $model ): string {
+		$model = str_replace( array( 'google/', 'models/' ), '', trim( $model ) );
+		if ( '' === $model || in_array( $model, self::GEMINI_RETIRED_MODELS, true ) ) {
+			return self::GEMINI_MODEL;
+		}
+		return $model;
+	}
+
+	/**
+	 * Identifies the model that produces this service's vectors. Stored with every chunk:
+	 * vectors from different models can't be compared, so search only uses chunks with
+	 * the current key, and a sync re-embeds chunks with any other key.
+	 *
+	 * @return string Empty when no embedding provider is available.
+	 */
+	public function get_model_key(): string {
+		if ( '' === $this->provider || '' === $this->model ) {
+			return '';
+		}
+		$key = $this->provider . ':' . $this->model;
+		if ( 'gemini' === $this->provider ) {
+			$key .= '@' . self::GEMINI_DIMENSIONS;
+		}
+		return $key;
 	}
 
 	/**
 	 * Generates an embedding for the given text.
 	 *
 	 * @param string $text The text to embed.
-	 * @return array Array of floats.
+	 * @return array Array of floats, scaled to unit length.
 	 * @throws Exception If generation fails.
 	 */
 	public function generate( string $text ): array {
@@ -55,16 +100,64 @@ class Replyan_AI_Embedding_Service {
 
 		switch ( $this->provider ) {
 			case 'openai':
-				return $this->generateOpenAI( $text );
+				$vector = $this->generateOpenAI( $text );
+				break;
 			case 'openrouter':
-				return $this->generateOpenRouter( $text );
+				$vector = $this->generateOpenRouter( $text );
+				break;
 			case 'gemini':
-				return $this->generateGemini( $text );
+				$vector = $this->generateGemini( $text );
+				break;
 			case 'anthropic':
-				return $this->generateAnthropic( $text ); // e.g. Voyage AI
+				$vector = $this->generateAnthropic( $text ); // e.g. Voyage AI
+				break;
 			default:
 				return array();
 		}
+
+		return self::normalize( $vector );
+	}
+
+	/**
+	 * Embeds every text, or none: throws on the first failure, so callers can keep the
+	 * chunks they already have instead of saving part of a document.
+	 *
+	 * @param string[] $texts Texts to embed.
+	 * @return array[] One vector per text, with the same keys.
+	 * @throws Exception If any embedding fails or comes back empty.
+	 */
+	public function generate_all( array $texts ): array {
+		$vectors = array();
+		foreach ( $texts as $key => $text ) {
+			$vector = $this->generate( (string) $text );
+			if ( empty( $vector ) ) {
+				throw new Exception( 'The embedding provider returned no vector. Check the embedding provider and model settings.' );
+			}
+			$vectors[ $key ] = $vector;
+		}
+		return $vectors;
+	}
+
+	/**
+	 * Scales a vector to unit length. Search ranks by dot product, which equals cosine
+	 * similarity only for unit vectors, and Gemini returns unit vectors only at full size.
+	 *
+	 * @param array $vector Raw vector.
+	 * @return array
+	 */
+	public static function normalize( array $vector ): array {
+		$sum = 0.0;
+		foreach ( $vector as $value ) {
+			$sum += (float) $value * (float) $value;
+		}
+		if ( $sum <= 0.0 ) {
+			return $vector;
+		}
+		$length = sqrt( $sum );
+		foreach ( $vector as $i => $value ) {
+			$vector[ $i ] = (float) $value / $length;
+		}
+		return $vector;
 	}
 
 	/**
@@ -158,26 +251,25 @@ class Replyan_AI_Embedding_Service {
 			throw new Exception( 'Gemini API key is missing.' );
 		}
 
-		$raw_model = $this->model ?: 'text-embedding-004';
-		$model     = str_replace( array( 'google/', 'models/' ), '', $raw_model );
-		if ( 'gemini-embedding-001' === $model || empty( $model ) ) {
-			$model = 'text-embedding-004';
-		}
-		$url   = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:embedContent?key={$api_key}";
+		$model = $this->model; // Normalized in the constructor.
+		$url   = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:embedContent";
 
 		$response = wp_remote_post( $url, array(
 			'timeout'   => 30,
 			'sslverify' => apply_filters( 'https_ssl_verify', false ),
 			'headers'   => array(
-				'Content-Type' => 'application/json',
+				'Content-Type'   => 'application/json',
+				// In a header rather than ?key=, so the key stays out of proxy and server logs.
+				'x-goog-api-key' => $api_key,
 			),
 			'body'    => wp_json_encode( array(
-				'model'   => "models/{$model}",
-				'content' => array(
+				'model'                => "models/{$model}",
+				'content'              => array(
 					'parts' => array(
 						array( 'text' => $text ),
 					),
 				),
+				'outputDimensionality' => self::GEMINI_DIMENSIONS,
 			) ),
 		) );
 

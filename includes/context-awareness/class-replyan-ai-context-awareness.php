@@ -80,6 +80,13 @@ final class Replyan_AI_Context_Awareness {
 			return $prompt;
 		}
 
+		// Retrieval filters on columns added in DB version 3.7. Chat requests go through
+		// the REST API, which never fires admin_init, so after an automatic update the
+		// upgrade would otherwise wait for an admin visit and every search would fail.
+		if ( class_exists( 'Replyan_AI_Plugin' ) ) {
+			Replyan_AI_Plugin::instance()->maybe_create_tables();
+		}
+
 		$settings = Replyan_AI_Settings::get();
 
 		// Check SaaS decision intent signals for smart optimization
@@ -131,7 +138,7 @@ final class Replyan_AI_Context_Awareness {
 
 				if ( ! is_wp_error( $query_embedding ) && ! empty( $query_embedding ) && is_array( $query_embedding ) ) {
 					$vector_storage = new Replyan_AI_Vector_Storage();
-					$vector_chunks  = $vector_storage->search_similar_chunks( $query_embedding, 5, $agent_id );
+					$vector_chunks  = $vector_storage->search_similar_chunks( $query_embedding, 10, $agent_id, $embedding_service->get_model_key() );
 				}
 			} catch ( Throwable $e ) {
 				// Fail gracefully if embedding service encounters API or provider error
@@ -270,12 +277,11 @@ final class Replyan_AI_Context_Awareness {
 				$all_params[] = $agent_id;
 
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter
-				$kw_results = $wpdb->get_results( $wpdb->prepare( "SELECT id, post_id, title, content, url, ({$score_sql}) AS relevance_score FROM {$table} WHERE ({$where_sql}) AND (agent_id = 0 OR agent_id = %d) ORDER BY relevance_score DESC LIMIT 5", ...$all_params ), ARRAY_A );
+				$kw_results = $wpdb->get_results( $wpdb->prepare( "SELECT id, post_id, post_type, title, content, url, ({$score_sql}) AS relevance_score FROM {$table} WHERE ({$where_sql}) AND (agent_id = 0 OR agent_id = %d) AND is_active = 1 ORDER BY relevance_score DESC LIMIT 5", ...$all_params ), ARRAY_A );
 
 				if ( ! empty( $kw_results ) ) {
 					foreach ( $kw_results as $row ) {
 						if ( (float) ( $row['relevance_score'] ?? 0 ) > 0 ) {
-							$row['similarity']           = 0.99;
 							$keyword_chunks[ $row['id'] ] = $row;
 						}
 					}
@@ -283,27 +289,13 @@ final class Replyan_AI_Context_Awareness {
 			}
 		}
 
-		// 4. Merge & Deduplicate chunks
-		$merged_chunks = $keyword_chunks;
-		foreach ( $vector_chunks as $chunk ) {
-			$id  = $chunk['id'];
-			$sim = (float) ( $chunk['similarity'] ?? 0.0 );
-			if ( ! isset( $merged_chunks[ $id ] ) && $sim >= 0.22 ) {
-				$merged_chunks[ $id ] = $chunk;
-			}
-		}
-
-		// Fallback: If threshold was borderline and we have at least something >= 0.20
-		if ( empty( $merged_chunks ) && ! empty( $vector_chunks ) ) {
-			if ( isset( $vector_chunks[0]['similarity'] ) && (float) $vector_chunks[0]['similarity'] >= 0.20 ) {
-				$merged_chunks = array_slice( $vector_chunks, 0, 2 );
-			}
-		}
-
-		// Cap max context chunks to top 5
-		if ( count( $merged_chunks ) > 5 ) {
-			$merged_chunks = array_slice( $merged_chunks, 0, 5, true );
-		}
+		// 4. Merge both rankings with reciprocal rank fusion and keep the best 5.
+		$merged_chunks = self::fuse_rankings(
+			$vector_chunks,
+			array_values( $keyword_chunks ),
+			(float) ( $settings['similarity_threshold'] ?? Replyan_AI_Settings::DEFAULT_SIMILARITY_THRESHOLD ),
+			5
+		);
 
 		if ( empty( $merged_chunks ) ) {
 			return $prompt;
@@ -315,19 +307,24 @@ final class Replyan_AI_Context_Awareness {
 		self::$last_retrieved_product_ids = array();
 
 		foreach ( array_values( $merged_chunks ) as $index => $chunk ) {
-			$post_id   = (int) ( $chunk['post_id'] ?? 0 );
-			if ( $post_id && 'product' === get_post_type( $post_id ) ) {
+			$post_id = (int) ( $chunk['post_id'] ?? 0 );
+
+			// An uploaded document's post_id is its document ID, not a WordPress post, so
+			// it has no post type or permalink to look up.
+			$is_document = 'document' === ( $chunk['post_type'] ?? '' );
+
+			if ( ! $is_document && $post_id && 'product' === get_post_type( $post_id ) ) {
 				self::$last_retrieved_product_ids[] = $post_id;
 			}
 
-			$permalink = $post_id ? get_permalink( $post_id ) : ( $chunk['url'] ?? '' );
+			$permalink = ( $post_id && ! $is_document ) ? get_permalink( $post_id ) : ( $chunk['url'] ?? '' );
 			if ( empty( $permalink ) && ! empty( $chunk['url'] ) ) {
 				$permalink = $chunk['url'];
 			}
 			$title     = $chunk['title'] ?? 'Document ' . ( $index + 1 );
 
 			$source_line = 'Source: ' . $title;
-			if ( $post_id ) {
+			if ( $post_id && ! $is_document ) {
 				$source_line .= ' (ID: ' . $post_id . ')';
 			}
 			if ( $permalink ) {
@@ -354,16 +351,94 @@ final class Replyan_AI_Context_Awareness {
 		return $prompt . $context_text;
 	}
 
+	/**
+	 * Merges the vector and keyword rankings with reciprocal rank fusion: each list adds
+	 * 1 / (60 + rank) to a chunk's score, so a chunk found by both searches ranks first
+	 * and neither list fills every slot on its own.
+	 *
+	 * @param array $vector_chunks  Vector matches, best first, each with a 'similarity'.
+	 * @param array $keyword_chunks Keyword matches, best first.
+	 * @param float $threshold      Minimum similarity for a vector match to count.
+	 * @param int   $limit          Number of chunks to keep.
+	 * @return array Chunks, best first.
+	 */
+	public static function fuse_rankings( array $vector_chunks, array $keyword_chunks, float $threshold, int $limit ): array {
+		$k       = 60;
+		$entries = array();
+
+		$vector_rank = 0;
+		foreach ( $vector_chunks as $chunk ) {
+			$similarity = (float) ( $chunk['similarity'] ?? 0.0 );
+			if ( $similarity < $threshold ) {
+				continue;
+			}
+			$vector_rank++;
+			$id             = (int) $chunk['id'];
+			$entries[ $id ] = array(
+				'chunk'      => $chunk,
+				'score'      => 1 / ( $k + $vector_rank ),
+				'similarity' => $similarity,
+			);
+		}
+
+		foreach ( array_values( $keyword_chunks ) as $i => $chunk ) {
+			$id    = (int) $chunk['id'];
+			$score = 1 / ( $k + $i + 1 );
+			if ( isset( $entries[ $id ] ) ) {
+				$entries[ $id ]['score'] += $score;
+			} else {
+				$entries[ $id ] = array(
+					'chunk'      => $chunk,
+					'score'      => $score,
+					'similarity' => 0.0,
+				);
+			}
+		}
+
+		// Ties (one list's rank N against the other's rank N) go to the higher vector
+		// similarity, then to the lower ID, so the order is the same on every PHP version.
+		uksort(
+			$entries,
+			function ( $a, $b ) use ( $entries ) {
+				return array( $entries[ $b ]['score'], $entries[ $b ]['similarity'], $a )
+					<=> array( $entries[ $a ]['score'], $entries[ $a ]['similarity'], $b );
+			}
+		);
+
+		$merged = array();
+		foreach ( array_slice( $entries, 0, $limit, true ) as $id => $entry ) {
+			$merged[ $id ] = $entry['chunk'];
+		}
+
+		return $merged;
+	}
+
 	public function handle_post_deletion( $post_id ): void {
-		$vector_storage = new Replyan_AI_Vector_Storage();
-		$vector_storage->delete_chunks( $post_id );
+		$this->delete_post_chunks( (int) $post_id, (string) get_post_type( $post_id ) );
 	}
 
 	public function handle_post_transition( $new_status, $old_status, $post ): void {
-		if ( 'publish' !== $new_status ) {
-			$vector_storage = new Replyan_AI_Vector_Storage();
-			$vector_storage->delete_chunks( $post->ID );
+		if ( 'publish' !== $new_status && $post instanceof WP_Post ) {
+			$this->delete_post_chunks( (int) $post->ID, (string) $post->post_type );
 		}
+	}
+
+	/**
+	 * Deletes a WordPress post's chunks. Filtering by type keeps an uploaded document
+	 * with the same ID safe, and post types the knowledge base never indexes (revisions,
+	 * attachments, menu items) are skipped.
+	 *
+	 * @param int    $post_id      Post ID.
+	 * @param string $wp_post_type WordPress post type.
+	 */
+	private function delete_post_chunks( int $post_id, string $wp_post_type ): void {
+		$chunk_type = Replyan_AI_Vector_Storage::chunk_type_for( $wp_post_type );
+		if ( $post_id <= 0 || '' === $chunk_type ) {
+			return;
+		}
+
+		$vector_storage = new Replyan_AI_Vector_Storage();
+		$vector_storage->delete_chunks( $post_id, $chunk_type );
 	}
 
 	public function register_rest_routes(): void {
@@ -478,12 +553,33 @@ final class Replyan_AI_Context_Awareness {
 		}
 
 		return rest_ensure_response( array(
-			'posts'    => $post_count,
-			'pages'    => $page_count,
-			'products' => $product_count,
-			'cpts'     => $cpts,
-			'total'    => $post_count + $page_count + $product_count + array_sum( $cpts ),
+			'posts'        => $post_count,
+			'pages'        => $page_count,
+			'products'     => $product_count,
+			'cpts'         => $cpts,
+			'total'        => $post_count + $page_count + $product_count + array_sum( $cpts ),
+			'stale_chunks' => $this->count_stale_chunks(),
 		) );
+	}
+
+	/**
+	 * Counts chunks embedded by a model other than the current one. Semantic search
+	 * leaves them out until a sync embeds them again.
+	 *
+	 * @return int
+	 */
+	private function count_stale_chunks(): int {
+		global $wpdb;
+
+		$model_key = ( new Replyan_AI_Embedding_Service() )->get_model_key();
+		if ( '' === $model_key ) {
+			return 0;
+		}
+
+		$table = $wpdb->prefix . 'replyan_ai_knowledge_chunks';
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE embedding_model <> %s", $model_key ) );
 	}
 
 	public function get_cpt_list(): WP_REST_Response {
@@ -505,7 +601,12 @@ final class Replyan_AI_Context_Awareness {
 		return rest_ensure_response( $list );
 	}
 
-	public function sync_init(): WP_REST_Response|WP_Error {
+	/**
+	 * Validate the sync settings and return the documents to index.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function sync_init() {
 		try {
 			$sync_service = new Replyan_AI_Sync_Service();
 			$sync_service->validate();
@@ -520,7 +621,13 @@ final class Replyan_AI_Context_Awareness {
 		}
 	}
 
-	public function sync_process( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+	/**
+	 * Chunk, embed and store a single document.
+	 *
+	 * @param WP_REST_Request $request The REST request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function sync_process( WP_REST_Request $request ) {
 		try {
 			$document = $request->get_json_params();
 
@@ -547,7 +654,7 @@ final class Replyan_AI_Context_Awareness {
 	 * @param WP_REST_Request $request The REST request object.
 	 * @return WP_REST_Response|WP_Error
 	 */
-	public function get_cpt_fields( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+	public function get_cpt_fields( WP_REST_Request $request ) {
 		global $wpdb;
 
 		$post_type = sanitize_key( $request->get_param( 'post_type' ) );
@@ -860,7 +967,9 @@ final class Replyan_AI_Context_Awareness {
 
 		// Status toggle
 		if ( isset( $params['status'] ) ) {
-			$doc_service->toggle_status( $agent_id, $doc_id, sanitize_text_field( $params['status'] ) );
+			if ( ! $doc_service->toggle_status( $agent_id, $doc_id, sanitize_text_field( $params['status'] ) ) ) {
+				return new WP_Error( 'update_failed', __( 'The document was not found or could not be updated.', 'replyan-ai' ), array( 'status' => 404 ) );
+			}
 			return rest_ensure_response( array( 'success' => true ) );
 		}
 

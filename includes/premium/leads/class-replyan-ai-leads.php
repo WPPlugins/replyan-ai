@@ -18,33 +18,6 @@ final class Replyan_AI_Leads {
 	}
 
 	/**
-	 * Create the leads table.
-	 */
-	public static function create_table(): void {
-		global $wpdb;
-		$charset_collate = $wpdb->get_charset_collate();
-		$table           = $wpdb->prefix . 'replyan_ai_leads';
-
-		$sql = "CREATE TABLE {$table} (
-			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
-			session_id VARCHAR(64) NOT NULL,
-			first_name VARCHAR(100) DEFAULT '',
-			last_name VARCHAR(100) DEFAULT '',
-			email VARCHAR(255) DEFAULT '',
-			phone VARCHAR(50) DEFAULT '',
-			address TEXT,
-			postal_code VARCHAR(20) DEFAULT '',
-			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			PRIMARY KEY  (id),
-			UNIQUE KEY session_id (session_id)
-		) {$charset_collate};";
-
-		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-		dbDelta( $sql );
-	}
-
-	/**
 	 * Get lead info for a session.
 	 *
 	 * @param string $session_id Session identifier.

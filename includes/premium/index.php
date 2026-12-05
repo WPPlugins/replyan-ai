@@ -95,23 +95,4 @@ function replyan_ai_premium_register_hooks(): void {
 	}
 }
 
-/**
- * Create tables for all loaded premium modules.
- */
-function replyan_ai_premium_create_tables(): void {
-	if ( class_exists( 'Replyan_AI_Notes' ) ) {
-		Replyan_AI_Notes::create_table();
-	}
-
-	if ( class_exists( 'Replyan_AI_Leads' ) ) {
-		Replyan_AI_Leads::create_table();
-	}
-
-	if ( class_exists( 'Replyan_AI_Forms' ) ) {
-		Replyan_AI_Forms::create_table();
-	}
-
-	if ( class_exists( 'Replyan_Conversation_Insights' ) ) {
-		Replyan_Conversation_Insights::create_table();
-	}
-}
+// The tables for these modules are created on every plan by Replyan_AI_DB::create_pro_tables().

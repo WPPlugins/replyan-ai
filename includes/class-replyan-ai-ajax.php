@@ -164,13 +164,17 @@ final class Replyan_AI_Ajax {
 			if ( ! empty( $immediate_decision['reply'] ) ) {
 				$reply = $immediate_decision['reply'];
 
+				// This reply itself put the session in manual mode, so the check below would
+				// suppress the handover message. Deliver it instead.
+				$starts_takeover = ! empty( $immediate_decision['takeover'] );
+
 				$assistant_msg_id     = 0;
 				$assistant_created_at = current_time( 'mysql' );
 				if ( '' !== $session_id ) {
 					// Verify session ownership before delivering fast-path decision
 					$fresh_session  = Replyan_AI_DB::get_session_by_id( $session_id );
 					$is_manual      = $fresh_session && (int) $fresh_session->is_manual_mode === 1;
-					$is_intercepted = apply_filters( 'replyan_ai_intercept_message', $is_manual, $session_id );
+					$is_intercepted = ! $starts_takeover && apply_filters( 'replyan_ai_intercept_message', $is_manual, $session_id );
 
 					if ( $is_intercepted ) {
 						return rest_ensure_response( array(
@@ -194,7 +198,7 @@ final class Replyan_AI_Ajax {
 					'success' => true,
 					'data'    => array(
 						'reply'                => wp_kses_post( $reply ),
-						'is_manual'            => false,
+						'is_manual'            => $starts_takeover,
 						'smart_delay'          => $smart_delay,
 						'user_message_id'      => $user_msg_id,
 						'assistant_message_id' => $assistant_msg_id,
@@ -206,11 +210,16 @@ final class Replyan_AI_Ajax {
 
 		$response = $this->send_to_provider( $settings, $message, $history, $session_id, $agent_id );
 
+		// The visitor's message is already saved. Error responses carry its ID so the
+		// widget shows that one message, not a failed copy and the saved one.
 		if ( is_wp_error( $response ) ) {
 			return rest_ensure_response(
 				array(
 					'success' => false,
-					'data'    => array( 'message' => $response->get_error_message() ),
+					'data'    => array(
+						'message'         => $response->get_error_message(),
+						'user_message_id' => $user_msg_id,
+					),
 				)
 			);
 		}
@@ -225,7 +234,14 @@ final class Replyan_AI_Ajax {
 			'created_at'      => $msg_created_at,
 		);
 
-		return $this->send_provider_response( $response, $session_id, $context );
+		$result = $this->send_provider_response( $response, $session_id, $context );
+
+		if ( is_wp_error( $result ) ) {
+			$error_data = $result->get_error_data();
+			$result->add_data( array_merge( is_array( $error_data ) ? $error_data : array(), array( 'user_message_id' => $user_msg_id ) ) );
+		}
+
+		return $result;
 	}
 
 	public function send_to_provider( array &$settings, string $message, array $history = array(), string $session_id = '', int $agent_id = 0 ) {
@@ -272,7 +288,12 @@ final class Replyan_AI_Ajax {
 		$actual_agent_id = isset( $agent ) && $agent ? $agent['id'] : 0;
 		
 		$provider_settings = $settings;
-		$provider_settings['system_prompt'] = apply_filters( 'replyan_ai_system_prompt', $provider_settings['system_prompt'], $session_id, $actual_agent_id, $message );
+
+		// 'skip_prompt_filters' sends the system prompt as given: for helper calls such as
+		// the form router, which need neither the knowledge base nor the actions.
+		if ( empty( $settings['skip_prompt_filters'] ) ) {
+			$provider_settings['system_prompt'] = apply_filters( 'replyan_ai_system_prompt', $provider_settings['system_prompt'], $session_id, $actual_agent_id, $message );
+		}
 
 		// Replyan_AI_Logs::log( 'Prompt: ' . $provider_settings['system_prompt'] );
 		$provider      = 'openai';
@@ -332,22 +353,30 @@ final class Replyan_AI_Ajax {
 		if ( isset( $body['choices'][0]['message']['content'] ) ) {
 			// OpenAI response format.
 			$reply = $body['choices'][0]['message']['content'];
-		} elseif ( isset( $body['content'][0]['text'] ) ) {
+		} elseif ( isset( $body['content'] ) && is_array( $body['content'] ) ) {
 			// Anthropic response format.
-			$reply = $body['content'][0]['text'];
+			$reply = Replyan_AI_Anthropic::get_text( $body );
 		} elseif ( isset( $body['candidates'][0]['content']['parts'][0]['text'] ) ) {
 			// Gemini response format.
 			$reply = $body['candidates'][0]['content']['parts'][0]['text'];
 		}
 
 		if ( '' === trim( $reply ) ) {
-			return new WP_Error( 'empty_response', __( 'The AI service returned an empty response.', 'replyan-ai' ), array( 'status' => 500 ) );
+			$error_message = is_array( $body ) ? Replyan_AI_Anthropic::get_error( $body ) : '';
+			if ( '' === $error_message ) {
+				$error_message = __( 'The AI service returned an empty response.', 'replyan-ai' );
+			}
+			return new WP_Error( 'empty_response', $error_message, array( 'status' => 500 ) );
 		}
 
 		$reply = apply_filters( 'replyan_ai_parse_response', $reply, $session_id, $context );
 
+		// When the AI's own reply requested a human, parsing it put the session in manual
+		// mode. That is not an admin taking over, so the handover message is delivered.
+		$starts_takeover = class_exists( 'Replyan_AI_Intent_Engine' ) && Replyan_AI_Intent_Engine::instance()->takeover_started();
+
 		// Pre-delivery check: verify if a human agent took over the session while the AI provider response was in-flight
-		if ( '' !== $session_id ) {
+		if ( '' !== $session_id && ! $starts_takeover ) {
 			$fresh_session  = Replyan_AI_DB::get_session_by_id( $session_id );
 			$is_manual      = $fresh_session && (int) $fresh_session->is_manual_mode === 1;
 			$is_intercepted = apply_filters( 'replyan_ai_intercept_message', $is_manual, $session_id );
@@ -383,7 +412,7 @@ final class Replyan_AI_Ajax {
 			'success' => true,
 			'data'    => array(
 				'reply'                => wp_kses_post( $reply ),
-				'is_manual'            => false,
+				'is_manual'            => $starts_takeover,
 				'smart_delay'          => (int) ( $context['smart_delay'] ?? 0 ),
 				'user_message_id'      => (int) ( $context['user_message_id'] ?? 0 ),
 				'assistant_message_id' => $assistant_msg_id,

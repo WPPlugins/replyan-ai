@@ -191,11 +191,9 @@ final class Replyan_AI_Admin {
 			$active_tab = 'support';
 		}
 
-		$raw_expires_at = get_option( 'replyan_ai_license_expires_at', '' );
-		$license_status = get_option( 'replyan_ai_license_status', 'inactive' );
-		if ( 'active' === $license_status && ! empty( $raw_expires_at ) && time() > strtotime( $raw_expires_at ) ) {
-			$license_status = 'expired';
-		}
+		// Same rules as Replyan_AI_License::isPro(), so the license screen matches what is unlocked.
+		$license_status  = Replyan_AI_License::get_status();
+		$license_expires = Replyan_AI_License::get_expiry_timestamp();
 
 		wp_localize_script(
 			'replyan-ai-admin',
@@ -240,7 +238,7 @@ final class Replyan_AI_Admin {
 					'status'   		=> $license_status,
 					'plan'     		=> get_option( 'replyan_ai_license_plan', 'free' ),
 					'features' 		=> get_option( 'replyan_ai_license_features', array() ),
-					'expires_at' 	=> get_option( 'replyan_ai_license_expires_at', '' ) ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( get_option( 'replyan_ai_license_expires_at' ) ) ) : '',
+					'expires_at' 	=> is_int( $license_expires ) ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $license_expires ) : '',
 				),
 				'wizard_state'         => get_option( 'replyan_ai_wizard_state', array( 'is_dismissed' => false, 'manual_steps' => array() ) ),
 			)
@@ -480,8 +478,10 @@ final class Replyan_AI_Admin {
 			
 			$license_data = $data['data'] ?? array();
 
-			$expires_at = sanitize_text_field( wp_unslash( $request->get_param( 'expires_at' ) ?? '' ) );
-			if ( empty( $expires_at ) && is_array( $license_data ) ) {
+			// The license server's answer wins. The values the browser sent (from the
+			// Stripe or PayPal checkout response) are used only when the server sent none.
+			$expires_at = '';
+			if ( is_array( $license_data ) ) {
 				if ( isset( $license_data['expires_at'] ) ) {
 					$expires_at = sanitize_text_field( $license_data['expires_at'] );
 				} elseif ( isset( $license_data['subscription']['attributes']['renews_at'] ) ) {
@@ -490,14 +490,20 @@ final class Replyan_AI_Admin {
 					$expires_at  = sanitize_text_field( $license_data['license_key']['expires_at'] );
 				}
 			}
+			if ( '' === $expires_at ) {
+				$expires_at = sanitize_text_field( wp_unslash( $request->get_param( 'expires_at' ) ?? '' ) );
+			}
 
-			$plan_name = sanitize_text_field( wp_unslash( $request->get_param( 'plan_name' ) ?? '' ) );
-			if ( empty( $plan_name ) && is_array( $license_data ) ) {
+			$plan_name = '';
+			if ( is_array( $license_data ) ) {
 				if ( isset( $license_data['plan_name'] ) ) {
 					$plan_name = sanitize_text_field( $license_data['plan_name'] );
 				} elseif ( isset( $license_data['meta']['product_name'] ) ) {
 					$plan_name = sanitize_text_field( $license_data['meta']['product_name'] );
 				}
+			}
+			if ( '' === $plan_name ) {
+				$plan_name = sanitize_text_field( wp_unslash( $request->get_param( 'plan_name' ) ?? '' ) );
 			}
 
 			update_option( 'replyan_ai_license_expires_at', $expires_at );
@@ -531,6 +537,7 @@ final class Replyan_AI_Admin {
 		update_option( 'replyan_ai_license_status', 'inactive' );
 		update_option( 'replyan_ai_license_plan', 'free' );
 		update_option( 'replyan_ai_license_features', array() );
+		update_option( 'replyan_ai_license_expires_at', '' );
 
 		return rest_ensure_response( array(
 			'success' => true,
@@ -862,14 +869,17 @@ final class Replyan_AI_Admin {
 		$reply = '';
 		if ( isset( $data['choices'][0]['message']['content'] ) ) {
 			$reply = trim( $data['choices'][0]['message']['content'] );
-		} elseif ( isset( $data['content'][0]['text'] ) ) {
-			$reply = trim( $data['content'][0]['text'] );
+		} elseif ( isset( $data['content'] ) && is_array( $data['content'] ) ) {
+			$reply = trim( Replyan_AI_Anthropic::get_text( $data ) );
 		} elseif ( isset( $data['candidates'][0]['content']['parts'][0]['text'] ) ) {
 			$reply = trim( $data['candidates'][0]['content']['parts'][0]['text'] );
 		}
 
 		if ( 200 !== $status_code || empty( $reply ) ) {
-			$error_msg = $data['error']['message'] ?? __( 'Unknown error from provider.', 'replyan-ai' );
+			$error_msg = $data['error']['message'] ?? ( is_array( $data ) ? Replyan_AI_Anthropic::get_error( $data ) : '' );
+			if ( '' === $error_msg ) {
+				$error_msg = __( 'Unknown error from provider.', 'replyan-ai' );
+			}
 			wp_send_json_error( array( 'message' => $error_msg ), $status_code ?: 500 );
 		}
 		

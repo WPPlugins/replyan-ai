@@ -2,9 +2,9 @@
 Contributors: aninostephen
 Tags: ai chatbot, chatbot, ai assistant, customer support, live chat
 Requires at least: 6.0
-Tested up to: 7.1.3
+Tested up to: 7.1.5
 Requires PHP: 7.4
-Stable tag: 1.2.6
+Stable tag: 1.2.7
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -199,11 +199,45 @@ https://openrouter.ai/privacy
 
 == Changelog ==
 
-= 1.2.6 (November 8, 2026)
+= 1.2.7 (December 6, 2026) =
+* Enhanced: Redesigned frontend chat widget — a larger welcome heading over the hero image, a new "Ask me anything" card, social links grouped in one card with brand icons, a cleaner chat header with online status, grouped message bubbles, a rounded message box, and an online dot on the launcher.
+* Enhanced: The live widget preview in the Agent builder now matches the new widget design.
+* Enhanced: Text and icons on the theme color switch to dark automatically on light colors (such as yellow), so they stay readable.
+* Enhanced: "Sent" now shows only under the visitor's latest message.
+* Enhanced: Chat widget accessibility — visible keyboard focus, labels on icon buttons, and no automatic zoom on iPhone when tapping the message box.
+* Enhanced: Smarter form decisions — before replying, the AI decides which form the visitor is asking for, or that none fits. It sends the matching form right away instead of asking first, and no longer offers a form that doesn't match the request.
+* Enhanced: Claude models updated to Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5. Agents set to a retired Claude model are moved to the current model automatically.
+* Enhanced: The Gemini knowledge base now uses gemini-embedding-001, replacing Google's retired text-embedding-004.
+* Enhanced: Knowledge base sync now reports how many documents failed, instead of always reporting success.
+* Fix: Fatal error on sites running PHP 7.4.
+* Fix: Agents using Anthropic Claude could not reply.
+* Fix: Free users saw an empty Live Chat inbox.
+* Fix: Upgrading to Pro didn't create the Pro database tables.
+* Fix: Pro features stayed on after a license was deactivated, and lifetime licenses didn't get Pro features.
+* Fix: Deactivating a knowledge base document made it available to every agent.
+* Fix: An uploaded document and a WordPress post with the same ID could overwrite each other's knowledge base content.
+* Fix: An embedding error during sync could leave a document half-indexed. A document is now saved only when fully embedded, and otherwise keeps its previous version.
+* Fix: Text in non-Latin scripts, or with accented letters or emoji, could be silently dropped from the knowledge base.
+* Fix: The knowledge base similarity threshold setting had no effect.
+* Fix: Appointment time slots and advance-notice checks were wrong on sites whose timezone isn't UTC.
+* Fix: The "transferred to a human agent" message never reached the visitor.
+* Fix: The AI typing indicator appeared while the visitor's message still showed as sending.
+* Fix: The chat widget hid a reply when the AI sent the same text twice.
+* Fix: The Live Chat inbox could show one visitor's messages under another conversation when switching quickly.
+* Fix: The chat's WooCommerce add-to-cart code ran on every add-to-cart request in the store. The chat now uses its own add-to-cart request.
+* Fix: The chat stopped working on cached pages (WP Rocket, LiteSpeed Cache, Cloudflare and similar) once the cached copy was older than 12 to 24 hours.
+* Fix: "Delete data on uninstall" left most of the plugin's tables and personal data behind.
+* Fix: Saving one settings tab turned on switches that were off on other tabs (for example "Enable chatbot").
+* Fix: Conversation insights stopped updating after a conversation's first 20 messages.
+* Fix: Agents could show a different form than the one requested (for example a registration form for an appointment request), or skip the requested form.
+* Fix: The AI could show a card for a form that doesn't exist, which opened a broken link.
+* Fix: Chat widget style issues with some themes — headings changing size, a monospace font in the message box, extra blank lines in replies, links that looked like plain text, buttons losing their background color, missing borders on form links, and thick scrollbars with arrow buttons on Windows.
+
+= 1.2.6 (November 8, 2026) =
 * Key: Remove the keyword matching in the decision engine. All of the decision making is now done by the AI.
 * UI: some UI adjustments on the frontend chat widget and Live Chat admin dashboard.
 
-= 1.2.5 (November 7, 2026)
+= 1.2.5 (November 7, 2026) =
 * Added: speech bubble UI for the frontend chat widget as been implemented and configured to default to enabled.
 * Enhance: AI context awereness of woocommerce product pages
 

@@ -14,6 +14,30 @@ final class Replyan_AI_Frontend {
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_action( 'wp_footer', array( $this, 'render_floating_chat' ) );
 		add_shortcode( 'replyan_ai', array( $this, 'render_shortcode' ) );
+		add_action( 'wp_ajax_replyan_ai_refresh_nonces', array( $this, 'ajax_refresh_nonces' ) );
+		add_action( 'wp_ajax_nopriv_replyan_ai_refresh_nonces', array( $this, 'ajax_refresh_nonces' ) );
+	}
+
+	/**
+	 * Fresh nonces for the widget.
+	 *
+	 * The nonces are written into the page. A full-page cache can serve that HTML after
+	 * they expire (12-24 hours), and every chat request then fails with 403. The widget
+	 * calls this when a request is refused, then retries once.
+	 *
+	 * This uses admin-ajax, not REST: admin-ajax identifies a logged-in visitor from
+	 * their cookies alone, so the nonces are valid for that user. A REST request without
+	 * a valid nonce would run as a logged-out visitor. Page caches don't cache admin-ajax,
+	 * and admin-ajax.php already sends no-cache headers.
+	 */
+	public function ajax_refresh_nonces(): void {
+		nocache_headers();
+		wp_send_json_success(
+			array(
+				'nonce'     => wp_create_nonce( Replyan_AI_Settings::NONCE_ACTION ),
+				'restNonce' => wp_create_nonce( 'wp_rest' ),
+			)
+		);
 	}
 
 	public function enqueue_assets(): void {

@@ -106,8 +106,11 @@ final class Replyan_AI_Plugin {
 				update_option( 'replyan_ai_license_status', sanitize_text_field( $license_data['status'] ) );
 			}
 			
-			if ( isset( $license_data['expires_at'] ) && null !== $license_data['expires_at'] ) {
-				update_option( 'replyan_ai_license_expires_at', sanitize_text_field( $license_data['expires_at'] ) );
+			// A null expiry means the license never expires (lifetime). Store it as empty,
+			// so an old subscription end date doesn't switch Pro off later.
+			if ( is_array( $license_data ) && array_key_exists( 'expires_at', $license_data ) ) {
+				$expires_at = null === $license_data['expires_at'] ? '' : sanitize_text_field( (string) $license_data['expires_at'] );
+				update_option( 'replyan_ai_license_expires_at', $expires_at );
 			}
 			
 			update_option( 'replyan_ai_license_checked_at', time() );
@@ -126,10 +129,6 @@ final class Replyan_AI_Plugin {
 				Replyan_AI_Context_Awareness_DB::create_table();
 			}
 
-			if ( function_exists( 'replyan_ai_premium_create_tables' ) ) {
-				replyan_ai_premium_create_tables();
-			}
-
 			Replyan_AI_DB::migrate_legacy_settings_to_default_agent();
 			
 			add_option( 'replyan_ai_license_key', '' );
@@ -146,6 +145,21 @@ final class Replyan_AI_Plugin {
 		if ( ! get_option( 'replyan_ai_legacy_settings_migrated', false ) ) {
 			Replyan_AI_DB::migrate_legacy_settings_to_default_agent();
 			update_option( 'replyan_ai_legacy_settings_migrated', '1', false );
+		}
+
+		// One-time move of saved agents off retired Claude model IDs.
+		if ( ! get_option( 'replyan_ai_claude_models_migrated', false ) ) {
+			Replyan_AI_Anthropic::migrate_saved_models();
+			update_option( 'replyan_ai_claude_models_migrated', '1', false );
+		}
+
+		// One-time knowledge base data fix for DB version 3.7 (inactive documents,
+		// embedding model per chunk, similarity threshold). Retried until the new
+		// columns exist.
+		if ( ! get_option( 'replyan_ai_kb_3_7_migrated', false ) && class_exists( 'Replyan_AI_Context_Awareness_DB' ) ) {
+			if ( Replyan_AI_Context_Awareness_DB::migrate_to_3_7() ) {
+				update_option( 'replyan_ai_kb_3_7_migrated', '1', false );
+			}
 		}
 	}
 
